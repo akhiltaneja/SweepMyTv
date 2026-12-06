@@ -28,10 +28,12 @@ IST = ZoneInfo("Asia/Kolkata")
 TARGET = 8
 MIN_IMDB_RATING = 6.0
 NETFLIX_ENGLISH_TARGET = 16
+SONY_LIV_TARGET = 48
+HINDI_TARGET = 32
 MAX_ROWS = 192
 MAX_BYTES = 512 * 1024
-LIBRARY_MAX_ROWS = 900
-LIBRARY_MAX_BYTES = 3 * 1024 * 1024
+LIBRARY_MAX_ROWS = 3000
+LIBRARY_MAX_BYTES = 8 * 1024 * 1024
 PRIMARY = ("netflix", "prime", "apple-tv-plus", "jiohotstar")
 PROVIDERS = {
     "netflix": {"netflix.com", "www.netflix.com"},
@@ -163,8 +165,16 @@ def validate(feed, *, require_coverage, library=False):
             value = record.get(key, "")
             row[key] = value if isinstance(value, str) else ""
         row["language"] = row["language"] if re.fullmatch(r"[a-z]{2}", row["language"]) else ""
+        if isinstance(record.get("languages"), list):
+            row["languages"] = sorted({code for code in record["languages"]
+                                       if isinstance(code, str) and re.fullmatch(r"[a-z]{2}", code)
+                                       and code != "xx"})[:16]
         row["poster"] = approved_url(record.get("poster", ""), ART_HOSTS)
         row["background"] = approved_url(record.get("background", ""), ART_HOSTS)
+        for field, primary in (("poster_alt", "poster"), ("background_alt", "background")):
+            alternate = approved_url(record.get(field, ""), {"image.tmdb.org"})
+            if alternate and not same_source_image(alternate, row[primary]):
+                row[field] = alternate
         row["link"] = approved_url(record.get("link", ""), PROVIDERS[row["provider"]])
         if record.get("_poster_invalid") is True or record.get("poster") and not row["poster"]:
             row["_poster_invalid"] = True
@@ -172,6 +182,13 @@ def validate(feed, *, require_coverage, library=False):
             row["_link_invalid"] = True
         if record.get("_poster_unavailable") is True:
             row["_poster_unavailable"] = True
+        if record.get("_streamradar_art") is True:
+            row["_streamradar_art"] = True
+        for field in ("_stream_poster", "_stream_banner"):
+            if isinstance(record.get(field), str) and re.fullmatch(r"/[A-Za-z0-9_-]+[.]jpg", record[field]):
+                row[field] = record[field]
+        if type(record.get("_portrait_final_season")) is int and record["_portrait_final_season"] > 0:
+            row["_portrait_final_season"] = record["_portrait_final_season"]
         if type(record.get("_metadata_tmdb_id")) is int and record["_metadata_tmdb_id"] > 0:
             row["_metadata_tmdb_id"] = record["_metadata_tmdb_id"]
         if isinstance(record.get("_metadata_issue"), str) and record["_metadata_issue"]:
@@ -184,10 +201,20 @@ def validate(feed, *, require_coverage, library=False):
             row["_apple_access"] = record["_apple_access"]
         if record.get("_apple_original") is True and row["provider"] == "apple-tv-plus":
             row["_apple_original"] = True
+        if record.get("_tmdb_discovery") is True:
+            row["_tmdb_discovery"] = True
+        if record.get("_netflix_original") is True and row["provider"] == "netflix":
+            row["_netflix_original"] = True
+            if record.get("_netflix_access") in ("included", "unconfirmed"):
+                row["_netflix_access"] = record["_netflix_access"]
         if record.get("_netflix_english") is True and row["provider"] == "netflix" and row["language"] == "en":
             row["_netflix_english"] = True
             if record.get("_netflix_access") in ("included", "unconfirmed"):
                 row["_netflix_access"] = record["_netflix_access"]
+        if record.get("_sony_original") is True and row["provider"] == "sony-liv":
+            row["_sony_original"] = True
+            if record.get("_sony_access") in ("included", "unconfirmed"):
+                row["_sony_access"] = record["_sony_access"]
         if record.get("_recommendation_policy") is True:
             row["_recommendation_policy"] = True
         if isinstance(record.get("_just_in_date"), str):
@@ -268,8 +295,10 @@ def listing_issues(row):
             reasons.append("Included with Prime India not confirmed")
     if row["provider"] == "apple-tv-plus" and link and row.get("_apple_access") == "unconfirmed":
         reasons.append("Included with Apple TV India not confirmed")
-    if row.get("_netflix_english") and row.get("_netflix_access") != "included":
+    if (row.get("_netflix_english") or row.get("_netflix_original")) and row.get("_netflix_access") != "included":
         reasons.append("Netflix India subscription not confirmed")
+    if row.get("_sony_original") and row.get("_sony_access") != "included":
+        reasons.append("Sony LIV India subscription not confirmed")
     return reasons
 
 
@@ -300,7 +329,7 @@ def select_tv_rows(rows):
         return rows
     selected = {}
     for provider in PRIMARY:
-        english = [r for r in rows if r["provider"] == provider and r["language"] == "en" and r["poster"]]
+        english = [r for r in rows if r["provider"] == provider and r["language"] == "en" and r["poster"] and not r.get("_poster_unavailable")]
         eligible = sorted(english, key=lambda r: (not r["link"], r["row"] == "new"))
         target = NETFLIX_ENGLISH_TARGET if provider == "netflix" else TARGET
         distinct = set()
@@ -312,6 +341,48 @@ def select_tv_rows(rows):
             selected[identity(row)] = row
             if len(distinct) == target:
                 break
+    window = int(datetime.now(IST).timestamp() // (6 * 3600))
+    hindi_pools = {}
+    for provider in PROVIDERS:
+        pool = {}
+        for row in rows:
+            if (row["provider"] == provider and row["poster"] and row["link"]
+                    and (row["language"] == "hi" or "hi" in row.get("languages", []))):
+                pool.setdefault((row["kind"], row["id"]), row)
+        choices = list(pool.values())
+        if choices:
+            start = (window * HINDI_TARGET) % len(choices)
+            choices = choices[start:] + choices[:start]
+        hindi_pools[provider] = choices
+    # Round-robin reservations preserve every app when the global feed is full.
+    for index in range(HINDI_TARGET):
+        for choices in hindi_pools.values():
+            if len(selected) >= MAX_ROWS:
+                break
+            if index < len(choices):
+                row = choices[index]
+                selected.setdefault(identity(row), row)
+    sony_titles = set()
+    for row in rows:
+        if row["provider"] != "sony-liv" or not row["poster"] or not row["link"]:
+            continue
+        key = row["kind"], row["id"]
+        if key not in sony_titles:
+            sony_titles.add(key)
+            selected[identity(row)] = row
+        if len(sony_titles) == SONY_LIV_TARGET:
+            break
+    # Smaller catalogues must not disappear behind a large Apple/Netflix back catalogue.
+    zee_titles = set()
+    for row in rows:
+        if row["provider"] != "zee5" or not row["poster"] or not row["link"]:
+            continue
+        key = row["kind"], row["id"]
+        if key not in zee_titles:
+            zee_titles.add(key)
+            selected[identity(row)] = row
+        if len(zee_titles) == TARGET:
+            break
     recent = [r for r in rows if r["row"] == "new"]
     # Include a recent English title when one exists for each main app.
     for provider in PRIMARY:
@@ -324,15 +395,27 @@ def select_tv_rows(rows):
         if key not in selected and recent_count < 48:
             selected[key] = row
             recent_count += 1
+    pools = {provider: [] for provider in PROVIDERS}
     for row in sorted(rows, key=lambda r: (not r["language"], not r["poster"])):
-        if len(selected) >= MAX_ROWS:
-            break
-        if row["row"] != "new":
-            selected.setdefault(identity(row), row)
+        if row["row"] != "new" and identity(row) not in selected:
+            pools[row["provider"]].append(row)
+    for provider, pool in pools.items():
+        if pool:
+            start = (window * HINDI_TARGET) % len(pool)
+            pools[provider] = pool[start:] + pool[:start]
+    for index in range(max((len(pool) for pool in pools.values()), default=0)):
+        for pool in pools.values():
+            if len(selected) >= MAX_ROWS:
+                break
+            if index < len(pool):
+                row = pool[index]
+                selected.setdefault(identity(row), row)
     for row in recent:
         if len(selected) >= MAX_ROWS:
             break
         selected.setdefault(identity(row), row)
+    # Reservations are best effort when every language/provider pool is full.
+    selected = dict(list(selected.items())[:MAX_ROWS])
     return [r for r in rows if identity(r) in selected]
 
 
@@ -400,6 +483,7 @@ def commit(path, run, feed, source, *, supplements=None, expanded=False, refresh
     if source != "Sweep TV verified input":
         feed = dict(feed, titles=check_apple_membership(feed["titles"]))
         feed = dict(feed, titles=check_netflix_pool(feed["titles"]))
+        feed = dict(feed, titles=check_sony_pool(feed["titles"]))
     return store_catalog(path, run, feed, source, supplements=supplements, expanded=expanded)
 
 
@@ -423,8 +507,10 @@ def store_catalog(path, run, feed, source, *, supplements=None, expanded=False, 
             provenance = supplements.get((row["kind"], row["id"], row["provider"]))
             observed = provenance["observed_at"] if provenance else now
             offer_source = provenance["source"] if provenance else (
+                "TMDB discovery · JustWatch India · IMDb metadata" if row.get("_tmdb_discovery") else
                 "Apple TV India · TMDB metadata match" if row.get("_apple_original") else
-                "Netflix India · TMDB/JustWatch subscription match" if row.get("_netflix_english") else source)
+                "Netflix India · TMDB/JustWatch subscription match" if (row.get("_netflix_english") or row.get("_netflix_original")) else
+                "Sony LIV India · TMDB/JustWatch subscription match" if row.get("_sony_original") else source)
             title_id = db.execute("""
                 INSERT INTO titles (kind, external_id, name, original_language, year, released, summary, cast)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -457,7 +543,9 @@ def store_catalog(path, run, feed, source, *, supplements=None, expanded=False, 
         if reviewed_provider == "apple-tv-plus":
             detail += " · Apple TV India refreshed"
         if reviewed_provider == "netflix":
-            detail += " · Netflix India English refreshed"
+            detail += " · Netflix India originals refreshed"
+        if reviewed_provider == "sony-liv":
+            detail += " · Sony LIV India refreshed"
         db.execute("UPDATE runs SET finished_at=?, status='success', entries=?, detail=? WHERE id=?",
                    (now, len(rows), detail, run))
     return len(rows)
@@ -545,11 +633,17 @@ def fill_with_supplements(path, feed, *, expanded=False):
 
 def poster_responds(url):
     def headers(value):
-        probe = subprocess.run(["curl", "--disable", "--silent", "--head", "--max-time", "8",
-                                "--output", os.devnull, "--write-out", "%{http_code}\t%{content_type}\t%{redirect_url}", value],
-                               capture_output=True, text=True)
-        parts = probe.stdout.split("\t", 2)
-        return parts if probe.returncode == 0 and len(parts) == 3 else ("", "", "")
+        for transport in ([], ["--ipv4"]):
+            try:
+                probe = subprocess.run(["curl", "--disable", *transport, "--silent", "--head", "--max-time", "8",
+                                        "--output", os.devnull, "--write-out", "%{http_code}\t%{content_type}\t%{redirect_url}", value],
+                                       capture_output=True, text=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            parts = probe.stdout.split("\t", 2)
+            if probe.returncode == 0 and len(parts) == 3 and parts[0] not in {"000", "408", "429", "500", "502", "503", "504"}:
+                return parts
+        return "", "", ""
 
     status, kind, location = headers(url)
     origin = urlsplit(url)
@@ -561,13 +655,17 @@ def poster_responds(url):
 
 def check_posters(feed):
     rows, _ = validate(feed, require_coverage=False, library=True)
-    urls = list(dict.fromkeys(row["poster"] for row in rows if row["poster"]))
+    urls = list(dict.fromkeys(row[field] for row in rows for field in
+                             ("poster", "poster_alt", "background_alt") if row.get(field)))
     with ThreadPoolExecutor(max_workers=8) as pool:
         available = dict(zip(urls, pool.map(poster_responds, urls)))
     for row in rows:
         row.pop("_poster_unavailable", None)
         if row["poster"] and not available[row["poster"]]:
             row["_poster_unavailable"] = True
+        for field in ("poster_alt", "background_alt"):
+            if row.get(field) and not available[row[field]]:
+                row.pop(field)
     return dict(feed, titles=rows)
 
 
@@ -602,10 +700,19 @@ def check_apple_membership(rows):
 
 
 def check_netflix_pool(rows):
-    if not any(row.get("_netflix_english") for row in rows):
+    if not any((row.get("_netflix_english") or row.get("_netflix_original")) for row in rows):
         return rows
     from metadata_check import request_from_config
     from netflix_catalog import verify_pool
+
+    return verify_pool(rows, request_from_config())
+
+
+def check_sony_pool(rows):
+    if not any(row.get("_sony_original") for row in rows):
+        return rows
+    from metadata_check import request_from_config
+    from sony_liv_catalog import verify_pool
 
     return verify_pool(rows, request_from_config())
 
@@ -641,9 +748,10 @@ def refresh(path, source_file=None):
             if library:
                 present = {identity(row) for row in feed["titles"]}
                 feed["titles"].extend(row for row in json.loads(library["payload"])["titles"]
-                                      if (row.get("_apple_original") or row.get("_netflix_english"))
+                                      if (row.get("_tmdb_discovery") or row.get("_apple_original") or (row.get("_netflix_english") or row.get("_netflix_original")) or row.get("_sony_original"))
                                       and identity(row) not in present)
-            feed = dict(feed, titles=[dict(row, _recommendation_policy=True) for row in feed["titles"]])
+            feed = dict(feed, titles=[dict(row, _recommendation_policy=True)
+                                      for row in feed["titles"][:LIBRARY_MAX_ROWS]])
             return commit(path, run, feed, source, supplements=supplements, expanded=True)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         finish(path, run, "failed", str(error))
@@ -656,9 +764,14 @@ def refresh_provider(path, provider, source_file=None):
     if provider == "apple-tv-plus":
         from apple_catalog import discover
         flag, verify = "_apple_original", check_apple_membership
-    else:
+    elif provider == "netflix":
         from netflix_catalog import discover
-        flag, verify = "_netflix_english", check_netflix_pool
+        flag, verify = "_netflix_original", check_netflix_pool
+    elif provider == "sony-liv":
+        from sony_liv_catalog import discover
+        flag, verify = "_sony_original", check_sony_pool
+    else:
+        raise ValueError("Provider discovery is unavailable for this provider")
     with closing(connect(path)) as db:
         db.execute("BEGIN")
         active = snapshot(db)
@@ -678,10 +791,18 @@ def refresh_provider(path, provider, source_file=None):
         present = {identity(row) for row in existing}
         additions = [dict(row, _recommendation_policy=True, **{flag: True})
                      for row in discovered if row.get("provider") == provider and row.get("row") == "provider"
-                     and (provider != "netflix" or row.get("language") == "en") and identity(row) not in present]
+                     and (provider != "netflix" or row.get("language") in {"en", "hi"}) and identity(row) not in present]
+        additions = additions[:max(0, LIBRARY_MAX_ROWS - len(existing))]
         if additions:
-            additions = check_posters(check_metadata({"version": 1, "region": "IN", "titles": additions}))["titles"]
+            additions = check_metadata({"version": 1, "region": "IN", "titles": additions})["titles"]
         rows = verify(existing + additions)
+        # Retry prior artwork failures as well as new titles. Otherwise a provider-only
+        # refresh could never recover a title withheld during its first download check.
+        provider_rows = [row for row in rows if row["provider"] == provider]
+        checked = (check_posters({"version": 1, "region": "IN", "titles": provider_rows})["titles"]
+                   if provider_rows else [])
+        by_identity = {identity(row): row for row in checked}
+        rows = [by_identity.get(identity(row), row) for row in rows]
         return store_catalog(path, run, {"version": 1, "region": "IN", "titles": rows}, source,
                              supplements=provenance, expanded=True, reviewed_provider=provider,
                              expected_active_run=active["run_id"])
@@ -1071,7 +1192,9 @@ def main():
     supplement.add_argument("--source", required=True)
     actions.add_parser("refresh").add_argument("--from-file", type=Path, help="Validate a StreamRadar snapshot already generated by the builder")
     actions.add_parser("refresh-apple").add_argument("--from-file", type=Path, help="Verify a staged India Apple Originals discovery")
-    actions.add_parser("refresh-netflix-english").add_argument("--from-file", type=Path, help="Verify a staged Netflix India English discovery")
+    provider_actions = {"refresh-apple": "apple-tv-plus", "refresh-netflix-english": "netflix", "refresh-sony-liv": "sony-liv"}
+    for action in ("refresh-netflix-english", "refresh-sony-liv"):
+        actions.add_parser(action).add_argument("--from-file", type=Path, help="Verify a staged provider discovery")
     actions.add_parser("export").add_argument("output", type=Path)
     server = actions.add_parser("serve")
     server.add_argument("--port", type=int, default=4190)
@@ -1090,12 +1213,11 @@ def main():
         elif args.action == "supplement":
             save_supplement(args.db, args.input, args.external_id, args.provider, args.source)
             print("Saved verified supplement for seven days")
-        elif args.action in {"refresh", "refresh-apple", "refresh-netflix-english"}:
+        elif args.action == "refresh" or args.action in provider_actions:
             if args.action == "refresh":
                 entries = refresh(args.db, args.from_file)
             else:
-                provider = "apple-tv-plus" if args.action == "refresh-apple" else "netflix"
-                entries = refresh_provider(args.db, provider, args.from_file)
+                entries = refresh_provider(args.db, provider_actions[args.action], args.from_file)
             print(f"Refreshed {entries} catalog entries")
             if args.feed_file:
                 export_feed(args.db, args.feed_file)

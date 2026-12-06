@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Which picture a pick card's image view currently holds (see HomeActivity.updatePickImages). -->
+    <!-- Which picture a pick card's image view currently holds (see HomeActivity.refreshReelPosters). -->
     <item name="img_state" type="id" />
     <item type="id" name="drawer_app_icon" />
     <item name="ambient_artwork" type="id" />
+    <item name="quick_setup_action" type="id" />
 </resources>

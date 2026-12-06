@@ -730,3 +730,322 @@ of repeated card views to fill the viewport; catalogue contents and artwork
 cache bounds do not grow during navigation. Sports mosaics, Dock, app grid,
 permissions, services and remote mappings retain their existing behavior.
 This is Sweep TV carousel work, not a full upstream merge.
+
+## Sweep TV 1.3.0-sweep.152
+
+Rechecked stable CleanYourTV v3.5.0 (`d11bd68c9ac45b2fb38480941586d17930137e9d`)
+and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`) on
+19 November 2026. Both stable source pins are unchanged and no new compatible
+fixes were available at those pins. The HomeActivity hash covers local work
+for Android Home role selection, settings previews, and focus updates in the
+title shelf and All Apps. The existing shared network-manager adaptation
+and component credits are retained.
+
+## Sweep TV 1.3.0-sweep.153
+
+Stable CleanYourTV v3.5.0 (`d11bd68c9ac45b2fb38480941586d17930137e9d`)
+and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`) remain
+unchanged. The reviewed local changes keep the existing horizontal reel and
+update only affected header controls when focus moves. Vertical transitions
+set the focus directly. Static wallpaper rendering uses a hardware layer
+where available, bounded to 1080p. Settings, artwork and shared upstream
+integrations retain their existing data and credits.
+
+### Local follow-up, 20 November 2026
+
+Rechecked the same stable CleanYourTV and Talkies commits online. The
+HomeActivity hash includes the local Continue Watching language filter,
+the existing artwork fallback for Continue cards, and the Aerial Views picker
+guidance. App Sections matches publisher cards against the regional catalog
+and refreshes its availability labels when Home rows change. The reviewed
+application-context network-manager code is unchanged.
+
+## Sweep TV 1.3.0-sweep.154
+
+Rechecked CleanYourTV v3.5.0 at `d11bd68c9ac45b2fb38480941586d17930137e9d`
+and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`.
+Sweep TV adapts the start, verify and rollback sequence from CleanYourTV’s
+`launcher/build-and-install.sh`. Android must resolve the requested Home and
+bring it to the foreground from Settings. Recovery records preserve the exact
+previous Home and any configured screensaver values for the same Android user.
+Stock Home stays enabled by default. The explicit fallback accepts only the
+current known stock launcher with Sweep TV as the sole other claimant.
+
+The review covered the launcher startup report on TCL (#1101), the Google TV
+stock Home and background-launch conflict (#1274), and the SetupWraith, Xiaomi
+remote, TCL accessibility and ColorOS cases described in pinned upstream
+setup and recovery sources. The optional helper opens Sweep as a normal app
+when another launcher retains Android Home. The installer does not import
+cleanup lists or grant vendor app-ops. The bundled clock uses Android's
+DreamService. No new Talkies changes are needed at the existing stable pin.
+
+On the Xiaomi MiTV-MOOQ3, read the complete WindowManager dump to check
+foreground ownership. The window-list subcommand omits the focus field
+on this firmware.
+If the Android Home role changes while resolution stays on stock Home, rollback
+restores the role as well as verifying the previous launcher's foreground.
+
+### Home button setup review, 21 November 2026
+
+Reviewed CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`
+against the three pinned shared components. ServiceRepair is unchanged and the
+shared application-context network lookup is intact. The MainActivity diff
+concerns upstream dock editing. The installer’s list of Home candidates is
+already covered by Sweep TV’s diagnostics. Sweep TV still requires both a
+resolved launcher and a foreground check before it reports a successful
+handover. Its key filter is already configured separately from window watching.
+Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a` remains the
+stable release. No new Talkies source applies to this change.
+
+Sweep TV now links to a physical Home button check from Finish setup and Home
+app settings. A user can choose to run the existing shortcut learner, confirm
+the detected button as Home, and retest from TV Settings. The shortcut remains
+editable in Remote buttons.
+
+## Sweep TV 1.3.0-sweep.155
+
+Rechecked CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`)
+and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). The reviewed
+shared source pins and scope above still apply. The HomeActivity hash records
+Sweep TV changes to show Finish setup on a fresh install, link it in Quick
+Settings, and route the Sweep TV row to Android's Home selection or a guided
+remote check. Android's resolved Home determines the displayed default.
+
+### Sweep TV .156 — first launch and setup checklist
+
+Rechecked stable CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). The verified Home handover and optional access guidance still apply. The first-launch choice, checklist and completion styling are Sweep TV changes.
+
+
+## Sweep TV 1.3.0-sweep.157
+
+Rechecked stable CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`) online on 21 November 2026. The three pinned shared components and the existing Talkies title-row/media-session adaptations are unchanged. No additional upstream source was imported. This local change adds optional canonical-title artwork variants to the producer and hosted-feed reader; a device-local choice is stable during a recommendation window. Primary downloads retain priority. Optional images have their own bounded cache and never carry user identifiers or viewing history. The existing component locks and license credits are retained.
+
+
+## Sweep TV 1.3.0-sweep.158
+
+Rechecked stable CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`) online on 21 November 2026. The three pinned shared components and existing Talkies adaptations are unchanged. This Sweep TV ranking fix rotates candidates within providers before selecting the smaller recommendation window. It preserves language and installed-app eligibility, title identity, editorial pins, and the existing one-app fallback. No additional upstream source or permissions are introduced.
+
+## Sweep TV 1.3.0-sweep.159
+
+Verified the stable tags for CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). This Sweep TV settings fix reads the Android Home role for the launcher's selection. The upstream Home handover verification and remote-button handling are unchanged.
+
+## Sweep TV 1.3.0-sweep.160
+
+Rechecked stable CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). The Quick Settings progress row and Watch Next suggestions are local Sweep TV changes. The reviewed shared components retain their existing source pins.
+
+### Watch Next presentation in the combined .159 build
+
+Rechecked stable CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). The HomeActivity diff adds only the local short-Continue shelf cache, labels, refresh/focus preservation and suggestion-specific context handling. Both shared application-context ConnectivityManager lookups remain identical to the prior reviewed Sweep TV source. The local Home hash includes this presentation change; shared source pins, Home-role maintenance and source/license credits are retained. No additional upstream code or permission is imported.
+
+## Sweep TV 1.3.0-sweep.161
+
+Rechecked CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). This local checklist update uses Android’s notification listener grant, verifies Aerial Views, and exposes two independent sports switches. Shared source pins, network-manager context and license credits are unchanged.
+
+## Sweep TV 1.3.0-sweep.162
+
+Rechecked CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). The dock layout and Sony LIV artwork rendering are local Sweep TV changes. The Home component retains the reviewed application-context network lookups. Source pins and licences remain unchanged.
+
+## Sweep TV 1.3.0-sweep.163
+
+Rechecked CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). Sweep TV now hides the completed setup checklist shortcut in Quick Settings. The HomeActivity change is confined to local menu rendering and refresh.
+
+## Sweep TV 1.3.0-sweep.164
+
+Rechecked CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). This local Content settings change enables Sweep TV and personal-key TMDB in the distribution picker. StreamRadar uses the private comparison snapshot.
+
+## Sweep TV 1.3.0-sweep.165
+
+Rechecked CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). This local update changes only Sony LIV dock artwork. Both Sony LIV packages on the Xiaomi declare a landscape banner. The wide dock uses that banner and the compact layouts fit the installed mark inside the tile.
+
+### Xiaomi Home installer pilot, 22 November 2026
+
+Reviewed the Home handover script and the Redmi MiTV-MOOQ3 community report at the same CleanYourTV commit. The host installer checks Android's explicit set-home acknowledgement and saves the previous Home before installing. The locally added remote check exercises single and double physical presses from Settings. The profile's PatchWall observation is scoped to the reported device and Android version. No cleanup list or remote mapping is applied. Talkies remains at the commit above.
+
+Compared the current HomeActivity with the previously locked .165 source. Its two edits concern multilingual content lookup and retention of a pick's languages. Both shared network-manager lookups are unchanged. This installer update does not require a new launcher APK.
+
+The release-review workflow checks the latest stable CleanYourTV commit every six hours once active on the default branch. It opens one review issue per new release commit. Source integration and device testing remain separate steps before shipping.
+
+On the Redmi MiTV-MOOQ1 with Sweep TV .153, Android accepted Sweep TV as the role holder but continued resolving Home to Android TV Home. The pilot detected the mismatch and restored the original role. With the previously enabled Sweep TV helper, the owner observed both single and double Home presses go directly to Sweep TV. The double-press foreground check also ended on Sweep TV. With the owner's permission, temporarily suspending only the helper let stock Home open from Settings and stay visible. The original accessibility state and service list were restored and the helper rebound. A repeat rollback verified the original preference and the pre-existing redirect. This was an existing installation.
+
+This Redmi included a stale Settings window in the window manager's previous ANR report. The installer and discovery tool now read live display focus first and exclude that history when using the full dump.
+
+### Finish setup on first launch, 22 November 2026
+
+The isolated .166 test build uses the verified .165 Android source plus the setup flow. The checklist opens on fresh installs, Quick Settings marks incomplete setup in red, and the launcher can remind users once after 09:00 and once after 18:00 local time. Sweep TV only shows these reminders while Home is visible.
+
+Reviewed CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). This change is local to Sweep TV. Both application-context network lookups match the reviewed .165 source.
+
+The .166 in-place test on the Redmi MiTV-MOOQ1 preserved the installed app identity, the existing Home preference and services, playback permissions and TMDB key state. Quick Settings showed the red 3-of-4 row and opened the checklist by remote input. Fresh-launch routing and the reminder schedule passed automated tests. The release build, lint, and 22 targeted Android tests passed. The full suite stalled and was stopped.
+
+### Continue Watching portraits, 24 November 2026
+
+The staged .167 build uses a same-provider catalogue poster when a Continue Watching entry has no usable portrait. Landscape artwork fits within the small cards, and the focused card keeps its expanded layout. This build also includes the multilingual catalogue matching already in the local launcher source.
+
+Rechecked CleanYourTV v3.6.0 (f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). These are local launcher changes. Online shared-source verification, the signed release build, lint and 40 targeted tests passed.
+
+On the Redmi MiTV-MOOQ1, the in-place update preserved app identity, the Home preference and shortcut, existing grants, the Accessibility and playback listeners, and the TMDB key state. The Continue row showed the portrait for Koffee With Karan and uncropped landscape artwork for The Grand Tour, Kaun Banega Crorepati and Modern Family.
+
+### Portrait-only compact Continue Watching cards, 24 November 2026
+
+Rechecked stable CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). The reviewed shared components and the existing Talkies adaptations retain those source pins. Both Home network-manager context calls retain the reviewed implementation. The Sweep TV changes cover card rendering and exact poster selection.
+
+The signed .169 build passed the online upstream preflight, release build, lint and 37 targeted tests. It was installed in place on the Redmi MiTV-MOOQ1. The install check verified existing app identity, Home preference, shortcut, permissions, Accessibility and playback listeners, and TMDB key state. The Continue row showed native portraits for The Grand Tour, Kaun Banega Crorepati, Koffee With Karan and Modern Family. Moving focus from VisionQuest to The Grand Tour switched the expanded card to The Grand Tour's wide art. Dupahiya used the title-and-progress fallback.
+
+### Startup artwork test build, 1 December 2026
+
+Rechecked CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). The selected CleanYourTV components and current Talkies adaptations retain their reviewed sources. Both shared Home network lookups still use the application context.
+
+The .170 test build prioritizes visible artwork and caches display-sized thumbnails. Watch Next now fills verified portraits before saving Home's resume snapshot, so the next launch can use the portraits from disk. The signed release build, lint, online preflight, 33 targeted Android tests and 11 upstream preflight tests passed.
+
+Installed .170 in place on the Redmi MiTV-MOOQ1 with the same signer and manifest permissions. App identity, the Home selection, shortcut, grants and TMDB key state matched .169. The Accessibility helper did not immediately reconnect after installation. Both the helper and playback listener were bound after reboot, without changing their settings.
+
+Across two restarts the app logged its first visible artwork 40 ms and 100 ms after Android reported Home displayed. The first usable Continue Watching capture showed its portraits by 15 seconds after ADB observed Home. Early screen captures timed out, so the time for the entire row remains inconclusive against the .169 baseline.
+
+
+### Hindi recommendation variety preparation, 30 November 2026
+
+Rechecked stable CleanYourTV v3.6.0 (`f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`) and Talkies v1.3.0 (`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`). The online CleanYourTV shared-source gate passed. These changes concern Sweep TV's recommendation selection and private catalogue producer; no additional upstream component is imported and the existing source/license pins are retained.
+
+App rows select their rotating window from the full eligible provider pool every six hours, retaining primary picks when filling a short row from fallbacks. The combined row advances by a larger provider-balanced window. Hindi originals gain Netflix India discovery and reserved catalogue space. Canonical TV language arrays are retained through publication; movie dubbed-audio metadata does not redefine original language. India subscription checks, IMDb quality checks and public-feed limits remain in place. Local verification and any future device/publication results are recorded separately under `research/managed-catalog/hindi-fix-2026-11-30/`; this preparation is not an installed TV release.
+
+## Sweep TV .171 · December 1, 2026
+
+Built from the Redmi's signed .170 release source. The online preflight confirmed CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`. The stable Talkies v1.3.0 tag still resolves to `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Neither upstream baseline advanced. This release adds Sweep TV's regional portrait lookup, bundled India pack, and snapshot integration. The pinned shared Home component and its lock match .170.
+
+## Sweep TV .172 · December 1, 2026
+
+Reviewed the Home diff against the installed .171 source and the pinned CleanYourTV v3.6.0 MainActivity at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`. Its application-context network lookup is intact. The Sweep change applies proportional cover scaling to Continue Watching during compact and focused display. The Home component digest records this local rendering change. The stable Talkies v1.3.0 source remains `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both upstream pins and their licensed components carry forward.
+
+## Sweep TV .173 · December 1, 2026
+
+Reviewed the shared Home component against the installed .172 source and CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`. The application-context service lookup is intact. Sweep’s reel can size individual unfocused entries to their verified wide covers. Reviewed Talkies v1.3.0 WatchNext and HomeActivity at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Talkies reads app poster/thumbnail fields, merges app Continue rows and retries missing art after boot. Sweep uses matching app-owned preview programs as artwork sources, preserves its own playback/history rules, and adds regional chart and TMDB artwork.
+
+## Sweep TV .174 · December 1, 2026
+
+The online preflight confirmed CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`. Talkies v1.3.0 still resolves to `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`; the reviewed Watch Next reader and startup retry behavior carry forward. This Sweep release changes app preview lookup caching and local regional index matching. No pinned shared component changed.
+
+## Sweep TV .175 · December 1, 2026
+
+Rechecked stable CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. This release joins Sweep TV's Home sections into one carousel and removes the Watch Next recommendation filler. The Home digest records the local changes. Both shared network-manager calls still use the reviewed application context.
+
+The signed build, lint, online upstream gate, eight targeted Android tests and eleven preflight tests passed. Installed .175 over .174 on the Redmi and verified the existing app identity, Home selection, remote shortcut, permissions, services and key state. D-pad checks confirmed the three section boundaries and the wrap back to Continue.
+
+## Sweep TV .176 · December 1, 2026
+
+Reviewed the Home changes against the Redmi’s .175 reel release. The pinned CleanYourTV v3.6.0 application-context network lookup is preserved at upstream commit `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`. The stable Talkies v1.3.0 source remains `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The IMDb row reuses Sweep’s recommendation reel, title opening and artwork. Neither upstream has a newer stable release to port.
+
+## Sweep TV .177 · December 1, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The Home digest covers local changes for the minimum IMDb setting and recommendation filters. Both shared network-manager calls use the reviewed application context.
+
+The signed .177 candidate passed lint, the online preflight, 21 targeted Android tests and 11 preflight tests. Installed it over .175 on the Redmi with matching signing identity and manifest permissions. Checked that app identity, Home selection, grants, remote shortcut and TMDB key state carried over. Android reconnected both enabled Sweep TV helpers after a restart.
+
+On the Redmi, 6+ was selected by default. Selecting 10+ hid Trending and Recently Released in the current catalogue while preserving Continue Watching. The app-published Apple TV and Prime Video channels each displayed one title. Restoring 6+ brought discovery back.
+
+## Sweep TV .178 · December 1, 2026
+
+Rechecked stable CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Sweep TV sizes its local metrics view to the enabled stats and preserves the full width for other rotating cards. Both CleanYourTV network lookups still use the reviewed application context. The upstream pins and licensing are unchanged.
+
+The signed build passed lint, the online preflight, three targeted Android tests and eleven preflight tests. Installed .178 over .177 on the Redmi and verified that app identity, Home, existing grants, services, the remote shortcut and the TMDB key carried over. Toggled Uptime on and back off in Header widgets. The live card expanded for Uptime and then contracted to fit RAM and Storage while the controls to its right stayed in place.
+
+## Sweep TV .179 · December 1, 2026
+
+Checked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The Home change routes chart artwork to the visible-card loader. The pinned application-context network lookups and Talkies adaptations carry forward from .178.
+
+On the Redmi, the signed .179 update preserved Home, app identity, grants, services and the TMDB key. Before-and-after screenshots of The Fellowship of the Ring showed the preview replaced by the sharper poster in the details panel. Release lint, 27 targeted Android tests and the online release gate passed.
+
+## Sweep TV .180 · December 1, 2026
+
+Reviewed the IMDb shelf layout change against .179. CleanYourTV v3.6.0 remains pinned at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and stable Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both application-context network lookups and the existing Talkies adaptations carry forward. A short IMDb shelf uses one card per eligible title, with bounded remote navigation.
+
+The signed .180 build passed release lint, 23 targeted Android tests and the online release gate. Installed it on the living room Xiaomi. The Hindi IMDb shelf showed both films once, and the remote stopped at each end.
+
+## Sweep TV .181 · December 1, 2026
+
+Verified CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The release adds a verified Hindi supplement to IMDb Top Rated using Sweep’s existing publisher, regional archive and portrait renderer. The pinned shared source and its lock carry forward.
+
+The signed .181 build passed lint, 26 targeted Android tests and the online preflight. Installed it on the living room Xiaomi. Its Hindi IMDb shelf showed ten distinct films and wrapped from Dil Chahta Hai back to 12th Fail. The published archive contained 19 distinct eligible Hindi films for the TV’s streaming apps, with posters verified by hash.
+
+## Sweep TV .182 · December 1, 2026
+
+Reviewed the IMDb shelf additions against .181. The pinned CleanYourTV v3.6.0 source at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` retains both application-context network lookups in Home. The stable Talkies v1.3.0 source at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a` and its existing adaptations carry forward. Sweep adds a separately configurable Top TV Shows row and displays the eligible Hindi movie selection in full.
+
+Release lint, 30 targeted Android tests and the online preflight passed. The published archive matched both IMDb movie charts and the TV chart by ID and rank. All published chart portraits passed digest verification.
+
+## Sweep TV .183 · December 1, 2026
+
+Reviewed the IMDb visibility rule against .182. CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` still uses the reviewed application-context network lookups in Sweep Home. Stable Talkies v1.3.0 remains at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both IMDb shelves check their filtered counts against the number of distinct posters needed for one screen.
+
+Release lint, 25 targeted Android tests and the online preflight passed. The live catalogue yields 19 Hindi movies and four Hindi series for the living room TV’s installed providers at the default rating threshold. The TV was offline during installation checks.
+
+## Sweep TV .184 · December 2, 2026
+
+Reviewed the top reel changes against .183. CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` retains the reviewed application-context lookups in Sweep Home. Stable Talkies v1.3.0 remains pinned at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The top reel reselects six-hour windows and uses verified provider offers for a short Trending pool.
+
+Installed signed .184 over .181 on the living room Xiaomi and verified the Hindi Trending and Recently Released tabs and Our Recommendations. The 27 focused Android tests, release lint and online preflight passed. The broader Home suite reproduced the same 16 failures with the previous reel code and with .184.
+
+## Sweep TV .185 · December 2, 2026
+
+Reviewed Home’s idle carousel against .184. CleanYourTV v3.6.0 remains pinned at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` with both application-context network lookups intact. Stable Talkies v1.3.0 remains pinned at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The Sweep carousel now advances with card or tab focus after remote inactivity.
+
+Installed the signed .185 build on the living room Xiaomi. The focused poster stayed in place after a remote input and advanced on each of the next two twenty-second idle intervals. Release lint, 24 targeted Android tests and the online preflight passed.
+
+## Sweep TV .186 · December 2, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The reviewed Home network lookups and the Talkies playback-state and package tracking adaptations carry forward at the same source commits. Sweep's Our Recommendations row now selects up to 16 distinct films and series with a debut date within the last three years.
+
+Release lint, 26 targeted Android tests and the online preflight passed. Installed signed .186 over .185 on the living room Xiaomi and verified 16 distinct Hindi titles across JioHotstar, Netflix, SonyLIV and Prime Video. Cross-checked the displayed titles and release dates against the India feed. The app UID, Home selection, configured services, grants and TMDB key state were preserved.
+
+## Sweep TV .187 · December 2, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Sweep Home now places both IMDb chart rows after the app recommendation rows. The reviewed application-context network lookups are unchanged. The lock records the new local Home source hash at the same upstream revision. Talkies adaptations carry forward.
+
+Release lint, 24 targeted Android tests and the online preflight passed. Installed signed .187 over .186 on the living room Xiaomi and verified that IMDb Top Rated appears immediately after SonyLIV, the last app recommendation row on that profile. The app UID, Home selection, configured services, grants and TMDB key state were preserved.
+
+## Sweep TV .188 · December 2, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The existing reviewed adaptations carry forward. Sweep app recommendations rank titles by age and chart presence, with older offers filling unused slots. The source locks remain at the same reviewed revisions.
+
+Release lint, 25 targeted Android tests and the online preflight passed. Installed signed .188 over .187 on the living room Xiaomi and verified the leading titles in all four app rows under the Hindi profile. Prime Video put its two recent titles first, while SonyLIV put all five recent titles ahead of older picks. The app UID, Home selection, configured services, grants and TMDB key state were preserved.
+
+## Sweep TV .189 · December 2, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Sweep filters the generic Prime Video app-published preview channel when listing Android TV channels. The managed Prime Video recommendation row is independent of those channels. Existing upstream adaptations and their pinned source reviews carry forward.
+
+Release lint, 23 focused Android tests and the online preflight passed. The separate keyless Home startup test reproduced its existing visibility assertion failure. Installed signed .189 over .188 on the living room Xiaomi and verified that Prime Video Recommendations still appears and Spotify now leads directly to All apps. The app UID, Home selection, configured services, grants and TMDB key state were preserved.
+
+## Sweep TV .190 · December 2, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The reviewed Home network lookups and Talkies adaptations carry forward. The lock records the new local Home hash for the top reel artwork change. Sweep uses the regional artwork archive to expand the focused card for visually reviewed title-bearing banners.
+
+Release lint, 48 focused Android tests and the online preflight passed. Installed signed .190 over .189 on the living room Xiaomi. Ali Baba aur 40 Bhoot expanded to show its full title-bearing banner on focus and returned to its portrait when focus moved to Hunkkaar: The Roar. The app UID, Home selection, configured services, grants and TMDB key state were preserved.
+
+## Sweep TV .191 · December 2, 2026
+
+Rechecked stable CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Sweep Home expands the selected card across the three top tabs and falls back to matching landscape assets or a wide portrait-and-title card. The lock records the local Home hash. The two reviewed application-context network lookups and the Talkies adaptations carry forward.
+
+The signed build passed release lint, 44 focused Android tests and the online preflight. Installed .191 over .190 on the living-room Xiaomi. Tested focused landscape artwork in Continue Watching, Trending and Recently Released. The app identity, Home selection, configured services, existing app-op entries and TMDB key state were preserved.
+
+## Sweep TV .192 · December 2, 2026
+
+CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a` remain the latest stable sources. The reviewed adapters and pins carry forward. During the .191 TV check Chaar Yaar displayed a corrupt cached background. The fallback now checks the matched, hash-verified regional archive before the cached catalogue background.
+
+The signed build passed lint, 44 focused Android tests and the online preflight. Updated the living-room Xiaomi in place and confirmed Chaar Yaar now shows its landscape cover. Existing app identity, Home selection, configured services, app-op entries and TMDB key state were preserved.
+
+## Sweep TV .194 · December 2, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Sweep TV uses portrait-only movie and TV cards across Home and in title details. The shared reel scrolls with constant card dimensions through focus changes. The local Home digest records the changes and the upstream pins carry forward.
+
+The signed build passed lint, 45 targeted Android tests and the online preflight. Installed .194 on the living-room Xiaomi and checked portrait dimensions across all three top tabs and the lower recommendation rows while moving focus. The app identity, Home choice, configured services, app-op entries and TMDB key state carried over.
+
+## Sweep TV .195 · December 2, 2026
+
+Rechecked stable CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. This release adjusts Sweep TV’s ranking for the top Trending and Recently Released tabs. The reviewed shared components and pinned source revisions carry forward.
+
+The signed build passed lint, 32 targeted Android tests, and the online preflight. Against the December 2 India catalogue, all 12 Trending picks were within 365 days in both the all-language and Hindi samples. Recently Released contained 12 titles in the all-language sample and nine in the Hindi sample, all within 90 days.
+
+## Sweep TV .196 · December 4, 2026
+
+Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Home defers applying background row changes while the user navigates and avoids replaying a backlog of vertical arrow events. Artwork visibility checks run together before the next frame. The local digest records the Home changes, including the two preserved network-manager lookups. Both upstream pins carry forward.
+
+The signed build passed release lint, 12 focused Android tests and the online preflight, including 11 upstream gate tests. The two navigation regressions failed on the .195 source and passed with the fix. Two other Home preview tests failed in both runs. Installed .196 over .194 on the living-room Xiaomi and reached the same section after eight Down presses. Across three runs per build, median 90th-percentile frame time was 20 ms on .194 and 18 ms on .196. The first .196 run reached 30 ms, so the runs do not establish a consistent improvement in frame timing. The app identity, Home choice, configured services, existing app-op entries and TMDB key state carried over.

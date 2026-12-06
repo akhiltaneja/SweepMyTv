@@ -1,4 +1,4 @@
-"""Build a private English backup pool from Netflix India's own catalog."""
+"""Build private original-language backup pools from Netflix India's own catalog."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -12,6 +12,8 @@ ORIGIN = "https://www.netflix.com"
 COLLECTION = ORIGIN + "/in/browse/genre/107548"
 LINK = re.compile(r"https://www\.netflix\.com/in/title/[0-9]+")
 ENGLISH_POOL = 16
+POOL_TARGETS = {"en": ENGLISH_POOL, "hi": 24}
+COLLECTIONS = (COLLECTION, ORIGIN + "/in/browse/genre/107461")
 DISCOVERY_BATCH = 6
 MAX_LINKS = 48
 
@@ -48,7 +50,7 @@ def make_candidate(url, request, rating_lookup, today):
     matches = request(f"/search/{kind}", query=page["name"], include_adult="false").get("results", [])
     candidates = []
     for item in matches:
-        if (item.get("original_language") != "en" or type(item.get("id")) is not int
+        if (item.get("original_language") not in POOL_TARGETS or type(item.get("id")) is not int
                 or name not in {title_key(item.get(key)) for key in names}):
             continue
         try:
@@ -64,14 +66,14 @@ def make_candidate(url, request, rating_lookup, today):
         poster = artwork(detail.get("poster_path"), "w780")
         summary = detail.get("overview") or ""
         if (detail.get("id") == item["id"] and any(offer.get("provider_name") == "Netflix" for offer in offers)
-                and detail.get("original_language") == "en" and actors.intersection(title_key(actor) for actor in cast)
+                and detail.get("original_language") == item.get("original_language") and actors.intersection(title_key(actor) for actor in cast)
                 and isinstance(imdb, str) and IMDB.fullmatch(imdb) and poster and summary):
             candidates.append({"id": imdb, "kind": kind, "title": item[names[0]], "row": "provider",
-                               "provider": "netflix", "language": "en", "link": url, "year": str(released.year),
+                               "provider": "netflix", "language": detail["original_language"], "link": url, "year": str(released.year),
                                "released": released.isoformat(), "summary": summary[:1600],
                                "cast": ", ".join(person for person in cast[:5] if person),
                                "poster": poster, "background": artwork(detail.get("backdrop_path"), "w1280"),
-                               "_netflix_english": True})
+                               "_netflix_original": True})
     if len(candidates) != 1:
         return None
     candidate = candidates[0]
@@ -83,13 +85,18 @@ def make_candidate(url, request, rating_lookup, today):
 
 
 def discover(today, request, rating_lookup, known=()):
-    body, final = fetch(COLLECTION)
-    if final != COLLECTION:
-        raise ValueError("Netflix India's English collection was unavailable")
     known_links = {row["link"].split("?")[0] for row in known
-                   if row.get("provider") == "netflix" and row.get("language") == "en"
-                   and (row.get("_netflix_english") or (row.get("_metadata_tmdb_id") and row.get("rating", 0) >= 6))}
-    links = [url for url in dict.fromkeys(LINK.findall(body)) if url not in known_links][:MAX_LINKS]
+                   if row.get("provider") == "netflix" and row.get("language") in POOL_TARGETS
+                   and (row.get("_netflix_english") or row.get("_netflix_original")
+                        or (row.get("_metadata_tmdb_id") and row.get("rating", 0) >= 6))}
+    collections = []
+    for collection in COLLECTIONS:
+        body, final = fetch(collection)
+        if final != collection:
+            raise ValueError("Netflix India's language collection was unavailable")
+        collections.append([url for url in dict.fromkeys(LINK.findall(body)) if url not in known_links][:MAX_LINKS])
+    # Interleave source lists so one language cannot exhaust the request budget.
+    links = list(dict.fromkeys(urls[i] for i in range(MAX_LINKS) for urls in collections if i < len(urls)))
     if not links:
         return []
 
@@ -103,15 +110,21 @@ def discover(today, request, rating_lookup, known=()):
     with ThreadPoolExecutor(max_workers=DISCOVERY_BATCH) as pool:
         for offset in range(0, len(links), DISCOVERY_BATCH):
             for row in pool.map(match, links[offset:offset + DISCOVERY_BATCH]):
-                if row:
+                if row and sum(r["language"] == row["language"] for r in rows.values()) < POOL_TARGETS[row["language"]]:
                     rows.setdefault((row["kind"], row["id"]), row)
-            if len(rows) >= ENGLISH_POOL:
+            if all(sum(r["language"] == language for r in rows.values()) >= target
+                   for language, target in POOL_TARGETS.items()):
                 break
-    return list(rows.values())[:ENGLISH_POOL]
+    return list(rows.values())
 
 
 def verify_pool(rows, request):
     def check(row):
+        if row.get("_tmdb_discovery"):
+            from watch_links import verify_regional_offer
+            try:valid=verify_regional_offer(row,request)
+            except (OSError,RuntimeError,ValueError):valid=False
+            return dict(row, _netflix_access="included" if valid else "unconfirmed")
         page = title_page(row["link"])
         tmdb_id = row.get("_metadata_tmdb_id")
         included = False
@@ -125,5 +138,5 @@ def verify_pool(rows, request):
         return dict(row, _netflix_access="included" if included else "unconfirmed")
 
     with ThreadPoolExecutor(max_workers=DISCOVERY_BATCH) as pool:
-        checked = iter(pool.map(check, (row for row in rows if row.get("_netflix_english"))))
-        return [next(checked) if row.get("_netflix_english") else row for row in rows]
+        checked = iter(pool.map(check, (row for row in rows if (row.get("_netflix_english") or row.get("_netflix_original")))))
+        return [next(checked) if (row.get("_netflix_english") or row.get("_netflix_original")) else row for row in rows]

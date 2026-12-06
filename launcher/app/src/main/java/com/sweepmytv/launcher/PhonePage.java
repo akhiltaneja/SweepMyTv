@@ -258,7 +258,7 @@ final class PhonePage {
         String form = new String(body, StandardCharsets.US_ASCII);
         Map<String, String> fields = new LinkedHashMap<>();
         String value = field(form, "tmdb").trim();
-        if (BuildConfig.CATALOG_COMPARISON && !value.isEmpty()) fields.put("tmdb", value);
+        if (!value.isEmpty()) fields.put("tmdb", value);
         listener.checking();
         respond(out, "200 OK", "text/html; charset=utf-8", result(fields.isEmpty()
                 ? java.util.Collections.singletonList("Nothing was filled in, so nothing changed.") : listener.accept(fields)));
@@ -326,7 +326,7 @@ final class PhonePage {
     private byte[] form() {
         StringBuilder b = top();
         b.append("<form method=post action=\"").append(path).append("\">");
-        if (BuildConfig.CATALOG_COMPARISON) b.append(box("tmdb", "TMDB key", "Optional. Adds catalog recommendations and artwork. Get a key at "
+        b.append(box("tmdb", "TMDB key", "Optional. Adds catalog recommendations and artwork. Get a key at "
                         + "<a href=\"https://www.themoviedb.org/settings/api\" target=_blank rel=noreferrer>themoviedb.org → Settings → API</a>: "
                         + "the API Key or the API Read Access Token.", true));
         b.append("<button>Send to the TV</button></form><p class=s>")

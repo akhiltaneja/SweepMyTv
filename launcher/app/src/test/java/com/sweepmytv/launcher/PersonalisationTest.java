@@ -72,15 +72,23 @@ public class PersonalisationTest {
     }
     @Test public void releaseInfoIsBundledAndOldUpstreamNotificationsCannotCreateUpdates() throws Exception {
         Context app=RuntimeEnvironment.getApplication();
-        android.content.pm.PackageInfo installed=app.getPackageManager().getPackageInfo(app.getPackageName(),0);try(java.io.InputStream in=app.getAssets().open("sweep-release.json")){installed.versionName=new JSONObject(new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8)).getString("version");}
+        android.content.pm.PackageInfo installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+        JSONObject release;
+        try (java.io.InputStream in = app.getAssets().open("sweep-release.json")) {
+            release = new JSONObject(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        installed.versionName = release.getString("version");
         org.robolectric.Shadows.shadowOf(app.getPackageManager()).installPackage(installed);
         app.getSharedPreferences("upstream_updates",0).edit().putString("latest","v99.0.0").putString("body","Stale upstream notice").commit();
         app.getSharedPreferences("updates",0).edit().putString("latest","v99.0.0").commit();
         assertFalse(SelfUpdate.takesReleases(app));assertFalse(SelfUpdate.checkIfStale(app));assertNull(SelfUpdate.available(app));
         assertFalse(SelfUpdate.summary(app).contains("Up to date"));
         assertFalse(ReleaseInfo.notes(app).get(0).contains("unavailable"));assertFalse(ReleaseInfo.notes(app).isEmpty());
-        assertTrue(ReleaseInfo.components(app).get(0).name.contains("v3.5.0"));
-        assertTrue(ReleaseInfo.components(app).get(0).detail.contains("not a wholesale import"));
+        JSONObject upstream = release.getJSONObject("verified_upstream");
+        ReleaseInfo.Component component = ReleaseInfo.components(app).get(0);
+        assertEquals("CleanYourTV " + upstream.getString("release"), component.name);
+        assertTrue(component.detail.contains(upstream.getString("commit").substring(0, 12)));
+        assertTrue(component.detail.contains(upstream.getString("review_scope")));
         installed.versionName="0.0.0";org.robolectric.Shadows.shadowOf(app.getPackageManager()).installPackage(installed);
         assertTrue(ReleaseInfo.components(app).isEmpty());assertTrue(ReleaseInfo.notes(app).get(0).contains("unavailable"));
     }

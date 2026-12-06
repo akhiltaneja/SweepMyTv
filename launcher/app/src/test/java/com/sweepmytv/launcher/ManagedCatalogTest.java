@@ -19,6 +19,21 @@ import java.util.Set;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29)
 public class ManagedCatalogTest {
+    @Test public void alternatesAreOptionalTrustedDistinctAndSurviveRowCopies() throws Exception {
+        JSONObject item = title("tt1234567", "netflix", "en", "https://www.netflix.com/title/1234")
+                .put("poster_alt", "https://image.tmdb.org/t/p/w780/alternate.jpg")
+                .put("background_alt", "https://untrusted.example/private.jpg");
+        JSONObject feed = new JSONObject().put("version", 1).put("region", "IN")
+                .put("titles", new JSONArray().put(item));
+        Trending.Pick pick = ManagedCatalog.parseSweep(feed, "IN", new File("test-cache")).get(0);
+        assertNotNull(pick.alternatePoster);
+        assertEquals(pick.catalogPoster, pick.poster);
+        assertNull(pick.alternateImage);
+        assertEquals(pick.alternatePoster, Recommendations.copy(pick, "", Recommendations.KEY).alternatePoster);
+        item.put("poster_alt", "https://image.tmdb.org/t/p/w780/fixture.jpg");
+        assertNull(ManagedCatalog.parseSweep(feed, "IN", new File("test-cache")).get(0).alternatePoster);
+    }
+
     @Test public void incompleteSweepTitlesCanBeReadButAreWithheldFromTheScreen() throws Exception {
         JSONObject item = new JSONObject().put("id", "tt1234567").put("kind", "tv").put("title", "Offline title")
                 .put("provider", "netflix").put("language", "en").put("editorial_rank", 2)
@@ -48,7 +63,6 @@ public class ManagedCatalogTest {
         assertEquals(List.of(titles.get(0)), ContentLanguages.filter(titles, Set.of("en")));
         assertEquals("IMDb", titles.get(0).ratingSource);
         assertFalse(TitleLinks.catalog(titles.get(0)));
-        assertFalse(TitleCovers.discovery(titles.get(0)));
         Intent link = Intent.parseUri(titles.get(0).intentUri, Intent.URI_INTENT_SCHEME);
         assertEquals("com.apple.atve.androidtv.appletv", link.getPackage());
         assertNull(titles.get(1).intentUri);

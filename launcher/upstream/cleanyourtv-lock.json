@@ -1,9 +1,9 @@
 {
   "repository": "Gathin23/cleanyourtv",
-  "release": "v3.5.0",
-  "commit": "d11bd68c9ac45b2fb38480941586d17930137e9d",
-  "reviewed_on": "2026-11-15",
-  "review_scope": "Directly adapted shared source components; not a wholesale import of the upstream launcher, themes, addons or cleanup rules",
+  "release": "v3.6.0",
+  "commit": "f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b",
+  "reviewed_on": "2026-11-21",
+  "review_scope": "Selected shared source for service recovery, the network manager context and verified Home handover.",
   "components": [
     {
       "name": "ServiceRepair",
@@ -12,16 +12,25 @@
       "upstream_git_blob": "44670474563cdc9352909fbc841a268db407900c",
       "local_path": "app/src/main/java/com/sweepmytv/launcher/ServiceRepair.java",
       "local_sha256": "1e7b1d3f9dde3f34083afa562f38032ae5e91494442e772d19933cf43ec27d3c",
-      "disposition": "Reviewed v3.5.0 accessibility master-switch recovery. Sweep TV already checks and rebinds listed services; retained its existing recovery behavior."
+      "disposition": "ServiceRepair source is identical to v3.5.0. Sweep TV retains its existing recovery for listed services."
     },
     {
       "name": "Home network manager context",
       "upstream_path": "launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java",
-      "upstream_sha256": "fb9b1482e5cd8ab942f302439765cf12d68ebb11f885efc9957fb84a2a4a242a",
-      "upstream_git_blob": "717aa15805c27846fe6199fd28b611d7b2c9b7c0",
+      "upstream_sha256": "cffff5ebf8a3189bc51a07635af5537e1651a13bbaa239f8358beaec735f5227",
+      "upstream_git_blob": "dc7f62227182a1250e3499078baf584465ab44fd",
       "local_path": "app/src/main/java/com/sweepmytv/launcher/HomeActivity.java",
-      "local_sha256": "f777a7b0508b8f639f10dc15ca008f71ccc3491c9b9ce2dfdeb32075749d7b96",
-      "disposition": "Adapted only the application-context lookup in CleanYourTV PR #3804 (a4311e8). The upstream glass focus listener and OpenOnStart changes do not apply."
+      "local_sha256": "eee7baf1d067da84620d71460135f12357fa14088486f713e8511abdded84b0f",
+      "disposition": "The application-context lookup from PR #3804 is unchanged. The upstream dock editing changes do not apply to Sweep TV’s dock."
+    },
+    {
+      "name": "Verified Home handover",
+      "upstream_path": "launcher/build-and-install.sh",
+      "upstream_sha256": "387b24009ef89e7ce2842cac4b561384d5a7e99ecfc2c0aa8fcc410d45e0458a",
+      "upstream_git_blob": "51c6a4c8ea5a013b1c84c7ba59586fe13051bfc0",
+      "local_path": "setup-tv.py",
+      "local_sha256": "1b4755c14862627ee426871059b1acc7e3197ee7a0759873c5c2963e7d1acbc2",
+      "disposition": "Sweep TV saves the previous Home before installation, checks the set-home acknowledgement and actual foreground, and can verify both physical remote gestures with the owner. Xiaomi profile observations do not enable cleanup or remap keys."
     }
   ],
   "policy": {

@@ -27,13 +27,12 @@ final class Keys {
     }
 
     static String activeTmdbKey(Context c) {
-        return BuildConfig.CATALOG_COMPARISON && "tmdb".equals(catalogEngine(c)) ? read(c, TMDB) : null;
+        return "tmdb".equals(catalogEngine(c)) ? read(c, TMDB) : null;
     }
 
     static String catalogEngine(Context c) {
-        if (!BuildConfig.CATALOG_COMPARISON) return "sweep";
         String engine = c.getSharedPreferences("home", Context.MODE_PRIVATE).getString("catalog_engine", "sweep");
-        return "tmdb".equals(engine) || "streamradar".equals(engine) ? engine : "sweep";
+        return "tmdb".equals(engine) || (BuildConfig.CATALOG_COMPARISON && "streamradar".equals(engine)) ? engine : "sweep";
     }
 
     static void setCatalogEngine(Context c, String engine) {

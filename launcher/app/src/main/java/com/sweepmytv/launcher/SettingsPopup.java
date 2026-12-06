@@ -166,6 +166,7 @@ final class SettingsPopup extends View {
     static final class RowStyle {
         final boolean category;
         String switchStatus;
+        boolean completed;
 
         RowStyle(boolean category) {
             this.category = category;
@@ -190,6 +191,7 @@ final class SettingsPopup extends View {
         RowStyle style = (RowStyle) row.getTag();
         float dp = row.getResources().getDisplayMetrics().density;
         int fill = row.isSelected() ? SELECTED_FILL : focused ? FOCUS_FILL : style.category ? 0xFF272A33 : 0xFF23262E;
+        if (style.completed) fill = focused ? 0xFF2B5344 : 0xFF203B32;
         GradientDrawable background = shape(fill, row.isSelected() ? SELECTED_BORDER : 0, 12, dp);
         if (focused) background.setStroke(Math.max(1, Math.round(2 * dp)), ACCENT);
         row.setBackground(background);

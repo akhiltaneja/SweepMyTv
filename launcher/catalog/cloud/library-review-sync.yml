@@ -1,0 +1,33 @@
+name: Sync private library inspection
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sweep-library-review
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the latest accepted state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalog-state&per_page=10" \
+            --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
+          test -n "$run_id"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name catalog-state --dir "$RUNNER_TEMP/accepted"
+      - name: Sync sanitized catalogue evidence
+        env:
+          SWEEP_REVIEW_SITE_TOKEN: ${{ secrets.SWEEP_REVIEW_SITE_TOKEN }}
+        run: |
+          python3 launcher/catalog/cloud/prepare-review.py \
+            --db "$RUNNER_TEMP/accepted/catalog.sqlite3" \
+            --output "$RUNNER_TEMP/review-snapshot.json" --upload

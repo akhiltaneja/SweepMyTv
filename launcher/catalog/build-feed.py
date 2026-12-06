@@ -169,6 +169,7 @@ def record(provider, kind, title, details, row, verified_languages):
         "rating": rating,
         "summary": (value(meta, "description") or value(title, "description"))[:1600],
         "cast": cast[:200],
+        "_streamradar_art": True,
         "poster": clean_poster(title, meta),
         "background": value(title, "background") or value(meta, "background"),
         "link": offers.get(provider, ""),

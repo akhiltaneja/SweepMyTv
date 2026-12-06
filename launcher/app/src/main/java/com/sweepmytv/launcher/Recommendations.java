@@ -1,7 +1,12 @@
 package com.sweepmytv.launcher;
 
 import java.text.Normalizer;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -17,11 +22,20 @@ final class Recommendations {
     static final String KEY = "sweep_recommendations";
     static final String TITLE = "Our Recommendations";
     static final String EXPLORE = "sweep_explore";
+    static final String MINIMUM_IMDB_RATING = "minimum_imdb_rating";
+    static final int DEFAULT_IMDB_RATING = 6;
     static final int LIMIT = 12;
+    static final int RECOMMENDATION_LIMIT = 16;
     static final long WINDOW_MS = 6 * 3600_000L;
 
     static long window(long time) {
         return Math.floorDiv(time + java.util.TimeZone.getDefault().getOffset(time), WINDOW_MS);
+    }
+
+    static boolean meetsImdbMinimum(Trending.Pick pick, int minimum) {
+        // TMDB scores and app-published previews are not IMDb scores.
+        return minimum == 0 || !"IMDb".equalsIgnoreCase(pick.ratingSource)
+                || pick.rating >= minimum && pick.rating <= 10f;
     }
     static boolean provider(String pkg) {
         // Candidates already passed the regional subscription-provider and installed-app checks in Trending.
@@ -36,30 +50,71 @@ final class Recommendations {
     static String appKey(String pkg) { return APP_PREFIX + pkg; }
     static boolean isAppRow(String key) { return key != null && key.startsWith(APP_PREFIX); }
     static boolean isRow(String key) { return KEY.equals(key) || NEW_KEY.equals(key) || EXPLORE.equals(key)
-            || RottenTomatoesPicks.KEY.equals(key) || isAppRow(key); }
+            || ImdbTopRated.isRow(key) || RottenTomatoesPicks.KEY.equals(key) || isAppRow(key); }
     static boolean appProvider(String pkg) { return provider(pkg) && !Cricket.FANCODE.equals(pkg); }
 
     static List<Channels.Channel> appRows(List<Trending.Pick> catalog, Set<String> visibleApps) {
-        return appRows(catalog, visibleApps, apps -> List.of());
+        return appRows(catalog, visibleApps, apps -> List.of(), System.currentTimeMillis());
     }
 
     static List<Channels.Channel> appRows(List<Trending.Pick> catalog, Set<String> visibleApps,
                                           Function<Set<String>, List<Trending.Pick>> providerFallback) {
+        return appRows(catalog, visibleApps, providerFallback, System.currentTimeMillis());
+    }
+
+    static List<Channels.Channel> appRows(List<Trending.Pick> catalog, Set<String> visibleApps,
+                                          Function<Set<String>, List<Trending.Pick>> providerFallback, long now) {
+        LocalDate today = localDate(now);
+        LocalDate threeYearsAgo = today.minusYears(3);
         Map<String, Channels.Channel> rows = new LinkedHashMap<>();
-        addAppPicks(catalog, visibleApps, rows, p -> isAppRow(p.tab) || managedChart(p, Trending.TRENDING));
-        addAppPicks(catalog, visibleApps, rows, p -> managedChart(p, Trending.INDIA));
-        Set<String> shortApps = shortAppRows(rows.values(), visibleApps);
-        if (!shortApps.isEmpty()) addAppPicks(providerFallback.apply(shortApps), shortApps, rows, Recommendations::appCandidate);
+        addAppPicks(catalog, visibleApps, rows, today);
+        Set<String> shortApps = new HashSet<>(visibleApps);
+        shortApps.removeIf(pkg -> !Trending.isStreamingApp(pkg) || !appProvider(pkg));
+        for (Channels.Channel row : rows.values()) {
+            long recent = row.items.stream().map(Recommendations::releaseDate)
+                    .filter(debut -> debut != null && !debut.isBefore(threeYearsAgo)).count();
+            if (recent >= APP_LIMIT) shortApps.remove(row.pkg);
+        }
+        if (!shortApps.isEmpty()) addAppPicks(providerFallback.apply(shortApps), shortApps, rows, today);
+        long window = window(now);
+        for (Channels.Channel row : rows.values()) rankAppRow(row, today, window);
         List<Channels.Channel> sorted = new ArrayList<>(rows.values());
-        sorted.sort(java.util.Comparator.comparing(row -> row.title, String.CASE_INSENSITIVE_ORDER));
+        sorted.sort(Comparator.comparing(row -> row.title, String.CASE_INSENSITIVE_ORDER));
         return sorted;
     }
 
-    static Set<String> shortAppRows(Iterable<Channels.Channel> rows, Set<String> visibleApps) {
-        Set<String> shortApps = new HashSet<>(visibleApps);
-        shortApps.removeIf(pkg -> !Trending.isStreamingApp(pkg) || !appProvider(pkg));
-        for (Channels.Channel row : rows) if (row.items.size() >= APP_LIMIT) shortApps.remove(row.pkg);
-        return shortApps;
+    private record AppRecommendation(Trending.Pick pick, LocalDate debut) {}
+
+    private static void rankAppRow(Channels.Channel row, LocalDate today, long window) {
+        LocalDate latestReleases = today.minusDays(90);
+        LocalDate twoYearsAgo = today.minusYears(2);
+        LocalDate threeYearsAgo = today.minusYears(3);
+        Map<Integer, List<AppRecommendation>> groups = new java.util.TreeMap<>();
+        for (Trending.Pick pick : row.items) {
+            LocalDate debut = releaseDate(pick);
+            int age;
+            if (debut == null || debut.isBefore(threeYearsAgo)) age = 3;
+            else if (debut.isBefore(twoYearsAgo)) age = 2;
+            else if (debut.isBefore(latestReleases)) age = 1;
+            else age = 0;
+            boolean popular = pick.weeklyTrending || managedChart(pick, Trending.TRENDING);
+            int priority = age * 2 + (popular ? 0 : 1);
+            groups.computeIfAbsent(priority, ignored -> new ArrayList<>()).add(new AppRecommendation(pick, debut));
+        }
+        Comparator<AppRecommendation> order = Comparator.comparing(AppRecommendation::debut,
+                Comparator.nullsLast(Comparator.reverseOrder())).thenComparingDouble(entry -> -entry.pick().rating);
+        row.items.clear();
+        for (List<AppRecommendation> group : groups.values()) {
+            group.sort(order);
+            int slots = APP_LIMIT - row.items.size();
+            int start = group.size() > slots ? (int) Math.floorMod(window * slots, (long) group.size()) : 0;
+            for (int i = 0; i < Math.min(slots, group.size()); i++) {
+                Trending.Pick pick = group.get((start + i) % group.size()).pick();
+                row.items.add(copy(pick, "", row.key));
+            }
+            if (row.items.size() == APP_LIMIT) break;
+        }
+        row.count = row.items.size();
     }
 
     static boolean appCandidate(Trending.Pick p) {
@@ -71,9 +126,20 @@ final class Recommendations {
     }
 
     private static void addAppPicks(List<Trending.Pick> catalog, Set<String> visibleApps,
-                                    Map<String, Channels.Channel> rows, Predicate<Trending.Pick> eligible) {
+                                    Map<String, Channels.Channel> rows, LocalDate today) {
+        // Preserve the chart signal when a title also appears in a provider pool.
+        addAppPicks(catalog, visibleApps, rows, today, p -> managedChart(p, Trending.TRENDING));
+        addAppPicks(catalog, visibleApps, rows, today, p -> isAppRow(p.tab) || managedChart(p, Trending.INDIA));
+    }
+
+    private static void addAppPicks(List<Trending.Pick> catalog, Set<String> visibleApps,
+                                    Map<String, Channels.Channel> rows, LocalDate today,
+                                    Predicate<Trending.Pick> eligible) {
         for (Trending.Pick p : catalog) {
-            if (!eligible.test(p) || !visibleApps.contains(p.pkg) || !p.sweep && (p.poster == null || !p.poster.isFile())) continue;
+            if (!eligible.test(p) || !visibleApps.contains(p.pkg) || !appProvider(p.pkg)
+                    || !p.sweep && (p.poster == null || !p.poster.isFile())) continue;
+            LocalDate debut = releaseDate(p);
+            if (debut != null && debut.isAfter(today)) continue;
             String key = appKey(p.pkg);
             Channels.Channel row = rows.computeIfAbsent(key, ignored -> {
                 Channels.Channel channel = new Channels.Channel();
@@ -83,9 +149,8 @@ final class Recommendations {
                 channel.shown = true;
                 return channel;
             });
-            if (row.items.size() < APP_LIMIT && row.items.stream().noneMatch(item -> sameAppTitle(item, p))) {
-                row.items.add(copy(p, "", key));
-                row.count = row.items.size();
+            if (row.items.stream().noneMatch(item -> sameAppTitle(item, p))) {
+                row.items.add(p);
             }
         }
     }
@@ -117,7 +182,14 @@ final class Recommendations {
         return out;
     }
     static Channels.Channel build(List<Trending.Pick> catalog,List<Trending.Pick> history,long now) {
-        Map<String,Trending.Pick> unique=unique(catalog, true);
+        LocalDate today = localDate(now);
+        LocalDate cutoff = today.minusYears(3);
+        List<Trending.Pick> recentTitles = new ArrayList<>();
+        for (Trending.Pick pick : catalog) {
+            LocalDate debut = releaseDate(pick);
+            if (debut != null && !debut.isBefore(cutoff) && !debut.isAfter(today)) recentTitles.add(pick);
+        }
+        Map<String,Trending.Pick> unique=unique(recentTitles, true);
         List<Trending.Pick> editorial = new ArrayList<>();
         for (Trending.Pick pick : unique.values()) if (pick.editorialRank > 0) editorial.add(pick);
         if (!editorial.isEmpty()) {
@@ -138,12 +210,13 @@ final class Recommendations {
         for(Trending.Pick p:unique.values()) {
             float popular=1f-rank++/(float)Math.max(1,unique.size())*.5f;
             if(pinned.contains(identity(p)) || watched.contains(normalize(p.title)))continue;
-            long age=releaseAgeDays(p,now);float freshness=age>=0&&age<=90?.8f*(1-age/90f):0;
+            long age = today.toEpochDay() - releaseDate(p).toEpochDay();
+            float freshness = age <= 90 ? .8f * (1 - age / 90f) : 0;
             candidates.add(p);scores.put(identity(p),popular+(p.weeklyTrending?1.25f:0)+freshness
                     +affinity.getOrDefault(p.pkg,0f)*.75f+genres.getOrDefault(genre(p),0f)*.75f
                     -(isAppRow(p.tab)?3f:0f));
         }
-        int slots = LIMIT - editorial.size();
+        int slots = RECOMMENDATION_LIMIT - editorial.size();
         if (candidates.size() > slots) candidates = rotatingCandidates(candidates, scores, slots, window(now));
         Channels.Channel row=select(KEY,TITLE,candidates,scores,slots);
         row.items.addAll(0, editorial);
@@ -169,9 +242,85 @@ final class Recommendations {
 
     private static void addWindow(List<Trending.Pick> out, List<Trending.Pick> pool, int count, long window) {
         if (count == 0) return;
-        int step = Math.max(1, count / 2);
-        int start = (int) Math.floorMod(window * step, (long) pool.size());
-        for (int i = 0; i < count; i++) out.add(pool.get((start + i) % pool.size()));
+        // Rotate inside each provider before taking the smaller candidate window.
+        // Slicing the combined ranking first can remove every other app before
+        // select() gets a chance to apply its provider quotas.
+        Map<String, List<Trending.Pick>> byProvider = new LinkedHashMap<>();
+        for (Trending.Pick pick : pool) byProvider.computeIfAbsent(pick.pkg, ignored -> new ArrayList<>()).add(pick);
+        List<List<Trending.Pick>> providers = new ArrayList<>(byProvider.values());
+        int first = (int) Math.floorMod(window, (long) providers.size());
+        int step = Math.max(1, (count + providers.size() - 1) / providers.size());
+        int[] used = new int[providers.size()];
+        int added = 0;
+        while (added < count) {
+            boolean progress = false;
+            for (int offset = 0; offset < providers.size() && added < count; offset++) {
+                int provider = (first + offset) % providers.size();
+                List<Trending.Pick> titles = providers.get(provider);
+                if (used[provider] >= titles.size()) continue;
+                int start = (int) Math.floorMod(window * step, (long) titles.size());
+                out.add(titles.get((start + used[provider]++) % titles.size()));
+                added++;
+                progress = true;
+            }
+            if (!progress) break;
+        }
+    }
+
+    record Discovery(List<Trending.Pick> trending, List<Trending.Pick> released) {}
+
+    static Discovery discovery(List<Trending.Pick> catalog, long now, boolean showReleases) {
+        final int recentDays = 90, freshDays = 365, maxOlderTrending = 3;
+        long window = window(now);
+        LocalDate today = localDate(now);
+        Set<String> popular = new HashSet<>();
+        for (Trending.Pick pick : catalog) {
+            if (pick.weeklyTrending || Trending.TRENDING.equals(pick.tab)) popular.add(identity(pick));
+        }
+        List<Trending.Pick> recent = new ArrayList<>();
+        List<Trending.Pick> freshChart = new ArrayList<>(), freshRecommendations = new ArrayList<>(), olderChart = new ArrayList<>();
+        for (Trending.Pick pick : unique(catalog, true).values()) {
+            LocalDate debut = releaseDate(pick);
+            if (debut == null || debut.isAfter(today)) continue;
+            long age = today.toEpochDay() - debut.toEpochDay();
+            boolean charting = popular.contains(identity(pick));
+            if (age <= freshDays) {
+                (charting ? freshChart : freshRecommendations).add(pick);
+                if (showReleases && age <= recentDays) recent.add(pick);
+            } else if (charting) {
+                olderChart.add(pick);
+            }
+        }
+
+        Comparator<Trending.Pick> newest = Comparator.comparing((Trending.Pick pick) -> pick.releaseDate).reversed()
+                .thenComparingDouble(pick -> -pick.rating);
+        recent.sort(newest);
+        freshRecommendations.sort(newest);
+        // On a short catalogue, leave enough fresh titles for both tabs.
+        int freshCount = freshChart.size() + freshRecommendations.size();
+        int releaseLimit = Math.min(LIMIT, (freshCount + 1) / 2);
+        List<Trending.Pick> released = discoveryWindow(recent, releaseLimit, window);
+        Set<Trending.Pick> shownReleases = new HashSet<>(released);
+        freshChart.removeAll(shownReleases);
+        freshRecommendations.removeAll(shownReleases);
+
+        List<Trending.Pick> trending = discoveryWindow(freshChart, LIMIT, window);
+        trending.addAll(discoveryWindow(freshRecommendations, LIMIT - trending.size(), window));
+        int olderLimit = Math.min(maxOlderTrending, trending.size() / 3);
+        trending.addAll(discoveryWindow(olderChart, Math.min(olderLimit, LIMIT - trending.size()), window));
+        return new Discovery(trending, released);
+    }
+
+    private static List<Trending.Pick> discoveryWindow(List<Trending.Pick> pool, int limit, long window) {
+        List<Trending.Pick> picks = new ArrayList<>();
+        int size = pool.size();
+        if (size == 0 || limit <= 0) return picks;
+        // Advance at the same hour on consecutive days even when the pool divides the number of daily windows.
+        long day = Math.floorDiv(window, 4), slot = Math.floorMod(window, 4);
+        int stride = Math.max(1, Math.min(limit, size - limit));
+        int start = (int) Math.floorMod(day * stride + slot, (long) size);
+        for (int i = 0; i < Math.min(size, limit); i++) picks.add(pool.get((start + i) % size));
+        return picks;
     }
 
     static Channels.Channel newReleases(List<Trending.Pick> catalog,Channels.Channel recommended,long now) {
@@ -190,11 +339,22 @@ final class Recommendations {
         }
         return row;
     }
-    static long releaseAgeDays(Trending.Pick p,long now) {
+    private static LocalDate localDate(long now) {
+        return Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate();
+    }
+
+    private static LocalDate releaseDate(Trending.Pick pick) {
+        if (pick.releaseDate == null || pick.releaseDate.isEmpty()) return null;
         try {
-            long today=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay();
-            return today-java.time.LocalDate.parse(p.releaseDate).toEpochDay();
-        } catch(Exception ignored) {return Long.MIN_VALUE;}
+            return LocalDate.parse(pick.releaseDate);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    static long releaseAgeDays(Trending.Pick p,long now) {
+        LocalDate debut = releaseDate(p);
+        return debut == null ? Long.MIN_VALUE : localDate(now).toEpochDay() - debut.toEpochDay();
     }
     private static Channels.Channel select(String key,String title,List<Trending.Pick> candidates,Map<String,Float> scores,int limit) {
         Channels.Channel row=new Channels.Channel();row.key=key;row.name=row.title=title;
@@ -219,8 +379,11 @@ final class Recommendations {
     }
     static Trending.Pick copy(Trending.Pick p,String reason,String tab) {
         Trending.Pick out=new Trending.Pick();out.id=p.id;out.kind=p.kind;out.title=p.title;out.pkg=p.pkg;out.service=p.service;
-        out.tab=tab;out.lang=p.lang;out.image=p.image;out.poster=p.poster;
+        out.tab=tab;out.lang=p.lang;out.languages=p.languages;out.image=p.image;out.poster=p.poster;
         out.backdropPath=p.backdropPath;out.posterPath=p.posterPath;
+        out.catalogPoster=p.catalogPoster;out.catalogImage=p.catalogImage;
+        out.alternatePoster=p.alternatePoster;out.alternateImage=p.alternateImage;
+        out.alternatePosterPath=p.alternatePosterPath;out.alternateBackdropPath=p.alternateBackdropPath;
         String metadata=p.meta==null?"":p.meta,suffix=" · "+p.service;
         if (metadata.equals(p.service)) metadata = "";
         else if (metadata.endsWith(suffix)) metadata = metadata.substring(0, metadata.length() - suffix.length());

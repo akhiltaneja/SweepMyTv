@@ -27,6 +27,8 @@ final class CardArtwork implements AutoCloseable {
     private final LinkedBlockingDeque<Runnable> queue = new LinkedBlockingDeque<>();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
             queue, task -> new Thread(task, "card-artwork"));
+    private final ThreadPoolExecutor chartDownloads = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new LinkedBlockingDeque<>(), task -> new Thread(task, "imdb-poster"));
     private static final long DISK_BYTES = 32L * 1024 * 1024;
     private final Map<ImageView, Request> requests = new java.util.LinkedHashMap<>();
     private final Map<View, ViewTreeObserver.OnPreDrawListener> roots = new IdentityHashMap<>();
@@ -44,20 +46,26 @@ final class CardArtwork implements AutoCloseable {
     }
 
     void bind(ImageView view, File file, int width, int height, boolean crop, boolean alpha, boolean urgent) {
-        String key = file.getAbsolutePath() + ':' + file.lastModified() + ':' + file.length()
+        bind(view,file,width,height,crop,alpha,urgent,null);
+    }
+
+    void bind(ImageView view, File file, int width, int height, boolean crop, boolean alpha, boolean urgent, String chartUrl) {
+        String key = (file == null ? "" : file.getAbsolutePath() + ':' + file.lastModified() + ':' + file.length())
                 + '@' + width + 'x' + height + ':' + crop + ':' + alpha;
+        if (chartUrl != null) key += ":" + chartUrl;
         Request previous = requests.get(view);
         if (previous != null && key.equals(previous.key)) return;
         if (previous != null) remove(previous);
         view.setTag(R.id.img_state, key);
         if (closed) return;
         if (directory == null) directory = new File(view.getContext().getCacheDir(), "card-artwork-v1");
-        Request request = new Request(view, file, key, width, height, crop, alpha, urgent);
+        Request request = new Request(view, file, key, width, height, crop, alpha, urgent,chartUrl);
         requests.put(view, request);
         view.addOnAttachStateChangeListener(request);
         if (view.isAttachedToWindow()) {
             observe(view.getRootView());
-            refreshVisible();
+            // The next pre-draw handles all bindings together, including many cards refreshed in one row update.
+            view.postInvalidateOnAnimation();
         }
     }
 
@@ -76,10 +84,23 @@ final class CardArtwork implements AutoCloseable {
             boolean visible = view.isAttachedToWindow() && view.getWindowVisibility() == View.VISIBLE
                     && view.getAlpha() > .01f && view.getGlobalVisibleRect(visibleBounds);
             request.visible = visible;
+            if (visible && request.chartUrl != null && request.upgrade == null && android.os.SystemClock.elapsedRealtime() >= request.upgradeAfter) {
+                request.upgrade = () -> {
+                    File sharp = ImdbPosters.resolve(view.getContext().getApplicationContext(),request.chartUrl,
+                            request.file,request.width,Trending::downloadChartPoster);
+                    main.post(() -> {
+                        if (closed || requests.get(view) != request) return;
+                        request.upgrade = null;
+                        request.upgradeAfter = android.os.SystemClock.elapsedRealtime() + 30L*60*1000;
+                        if (sharp != null) bind(view,sharp,request.width,request.height,request.crop,request.alpha,request.urgent);
+                    });
+                };
+                chartDownloads.execute(request.upgrade);
+            }
             if (!visible) {
                 cancel(request);
                 if (request.loaded) { view.setImageDrawable(null); request.loaded = false; }
-            } else if (!request.loaded && request.task == null) {
+            } else if (request.file != null && !request.loaded && request.task == null) {
                 Bitmap ready = cache.get(request.key);
                 if (ready != null) { view.setImageBitmap(ready); request.loaded = true; }
                 else {
@@ -99,8 +120,12 @@ final class CardArtwork implements AutoCloseable {
         final int width, height;
         final boolean crop, alpha, urgent;
         boolean visible, loaded;
+        final String chartUrl;
+        Runnable upgrade;
+        long upgradeAfter;
         Task task;
-        Request(ImageView view, File file, String key, int width, int height, boolean crop, boolean alpha, boolean urgent) {
+        Request(ImageView view, File file, String key, int width, int height, boolean crop, boolean alpha, boolean urgent, String chartUrl) {
+            this.chartUrl=chartUrl;
             this.view=view; this.file=file; this.key=key; this.width=width; this.height=height;
             this.crop=crop; this.alpha=alpha; this.urgent=urgent;
         }
@@ -149,6 +174,7 @@ final class CardArtwork implements AutoCloseable {
     }
 
     private void cancel(Request request) {
+        if (request.upgrade != null && chartDownloads.remove(request.upgrade)) request.upgrade=null;
         if (request.task != null) {
             request.task.cancelled=true;
             worker.remove(request.task);
@@ -260,6 +286,6 @@ final class CardArtwork implements AutoCloseable {
             ViewTreeObserver observer=entry.getKey().getViewTreeObserver();
             if (observer.isAlive()) observer.removeOnPreDrawListener(entry.getValue());
         }
-        roots.clear(); worker.shutdownNow(); cache.evictAll();
+        roots.clear(); chartDownloads.shutdownNow(); worker.shutdownNow(); cache.evictAll();
     }
 }

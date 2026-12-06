@@ -34,7 +34,7 @@
                 android:orientation="horizontal">
                 <TextView android:id="@+id/tab_recent" style="@style/TabText" android:text="Continue" />
                 <TextView android:id="@+id/tab_trending" style="@style/TabText" android:text="Trending" />
-                <TextView android:id="@+id/tab_india" style="@style/TabText" android:text="New in India" />
+                <TextView android:id="@+id/tab_india" style="@style/TabText" android:text="Recently Released" />
             </LinearLayout>
 
         </LinearLayout>
@@ -181,20 +181,26 @@
 
         <!-- Dock: one band, 5 to 10 apps (Sweep TV settings → Dock size), then the All apps button -->
         <FrameLayout
-            android:id="@+id/dock_band"
             android:layout_width="match_parent"
             android:layout_height="104dp"
             android:layout_marginStart="20dp"
             android:layout_marginTop="414dp"
             android:layout_marginEnd="20dp"
             android:clipChildren="false">
-            <LinearLayout
-                android:id="@+id/dock"
+            <FrameLayout
+                android:id="@+id/dock_band"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:clipChildren="false"
-                android:gravity="center"
-                android:orientation="horizontal" />
+                android:layout_gravity="center"
+                android:clipChildren="false">
+                <LinearLayout
+                    android:id="@+id/dock"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:gravity="center"
+                    android:orientation="horizontal" />
+            </FrameLayout>
         </FrameLayout>
 
         <!-- Below the fold: app channels (chosen in Control Center → Channels), then every other app.

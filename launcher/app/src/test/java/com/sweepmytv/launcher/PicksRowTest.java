@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 import android.app.Activity;
 import android.os.Looper;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.view.ViewGroup;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -14,9 +16,11 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=29, qualifiers="w960dp-h540dp-land-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PicksRowTest {
     @Test public void shortAndFullReelsHaveNoBlankTailBeforeOrDuringEitherBoundary() {
         for (int titles : new int[]{2,3,12}) for (boolean expanded : new boolean[]{false,true}) {
@@ -28,7 +32,10 @@ public class PicksRowTest {
             List<View> views=new ArrayList<>();
             int count=PicksRow.viewCount(titles,960,small,PicksRow.GAP);
             for(int i=0;i<count;i++){View v=new View(activity);v.setTag(i%titles);views.add(v);}
-            row.setItems(views,titles,0);activity.setContentView(row);
+            row.setItems(views,titles,0);
+            FrameLayout parent=new FrameLayout(activity);
+            parent.addView(row,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+            activity.setContentView(parent);
             float dp=activity.getResources().getDisplayMetrics().density;
             row.measure(View.MeasureSpec.makeMeasureSpec(Math.round(960*dp),View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(Math.round(210*dp),View.MeasureSpec.EXACTLY));
@@ -40,8 +47,11 @@ public class PicksRowTest {
                 row.setAnchor(next,true,direction);
                 assertTrue("Camera must continue in the pressed direction",direction*(row.camera().target-oldTarget)>0);
                 for(int frame=0;frame<32;frame++) {
-                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
+                    row.advance(1f/60);
                     assertFilled(row,dp);
+                    if (expanded) for (View view : views) {
+                        assertEquals("Cards retain the 2:3 portrait width", Math.round(PicksRow.CARD_H * 2f / 3 * dp), view.getWidth());
+                    }
                 }
                 assertEquals(next,row.anchor());assertEquals(next,row.anchorItem().getTag());
                 assertEquals("Selected title remains aligned after recycling",Math.round(40*dp),row.anchorItem().getLeft(),2);
@@ -52,21 +62,57 @@ public class PicksRowTest {
         }
     }
 
-    @Test public void resizingArtworkAndFastDirectionChangesKeepTheReelFilled() {
+    @Test public void fastDirectionChangesKeepPortraitGeometryAndTheReelFilled() {
         var controller=Robolectric.buildActivity(Activity.class).setup();Activity activity=controller.get();
         PicksRow row=new PicksRow(activity,null);List<View> views=new ArrayList<>();
+        FrameLayout parent=new FrameLayout(activity);
+        parent.addView(row,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        activity.setContentView(parent);
         for(int i=0;i<12;i++)views.add(new View(activity));
-        row.setItems(views,3,0);activity.setContentView(row);
+        row.setItems(views,3,0);
         float dp=activity.getResources().getDisplayMetrics().density;
         row.measure(View.MeasureSpec.makeMeasureSpec(Math.round(960*dp),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(Math.round(186*dp),View.MeasureSpec.EXACTLY));
         row.layout(0,0,Math.round(960*dp),Math.round(186*dp));
         for(int i=0;i<60;i++) {
             int direction=i%7<5?1:-1;
             row.setAnchor(Math.floorMod(row.anchor()+direction,3),true,direction);
-            row.setExpandedWidth(i%2==0?128:420,true);
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48));assertFilled(row,dp);
+            for(int frame=0;frame<3;frame++)row.advance(1f/60);
+            assertFilled(row,dp);
         }
         controller.pause().stop().destroy();
+    }
+
+    @Test public void shortNonLoopingShelfShowsEachTitleOnceAndKeepsBothVisible() {
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        PicksRow row = new PicksRow(activity, null);
+        View first = new View(activity), second = new View(activity);
+        float density = activity.getResources().getDisplayMetrics().density;
+        assertFalse(PicksRow.canLoopWithoutRepeats(2, 960, 140));
+        assertTrue(PicksRow.canLoopWithoutRepeats(12, 960, 140));
+        row.fixedCards(140, 210);
+        row.setLooping(false);
+        row.setItems(List.of(first, second), 2, 0);
+        int width = Math.round(960 * density), height = Math.round(210 * density);
+        row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        row.layout(0, 0, width, height);
+
+        int firstX = first.getLeft(), secondX = second.getLeft();
+        row.setAnchor(1, false, 1);
+        row.setAnchor(2, false, 1);
+        assertSame(second, row.anchorItem());
+        assertEquals(firstX, first.getLeft());
+        assertEquals(secondX, second.getLeft());
+        assertTrue(firstX >= 0 && second.getRight() <= width);
+        assertEquals(2, row.getChildCount());
+        row.setAnchor(-1, false, -1);
+        assertSame(first, row.anchorItem());
+    }
+
+    @Test public void oneScreenMinimumTracksThePosterWidthAndViewport() {
+        assertEquals(6, PicksRow.minimumTitlesToFill(960, 140));
+        assertEquals(4, PicksRow.minimumTitlesToFill(640, 140));
+        assertEquals(8, PicksRow.minimumTitlesToFill(1280, 140));
     }
 
     private static void assertFilled(PicksRow row,float dp) {

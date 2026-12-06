@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sweep TV regional portrait index v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "region", "titles"],
+  "properties": {
+    "version": {"const": 1},
+    "region": {"const": "IN"},
+    "titles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider", "id", "kind", "title", "year", "providerIds"],
+        "properties": {
+          "provider": {"enum": ["prime", "netflix", "jiohotstar", "sony-liv", "apple-tv-plus", "zee5"]},
+          "id": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["tv", "movie"]},
+          "title": {"type": "string", "minLength": 1},
+          "year": {"type": "string", "pattern": "^([0-9]{4})?$"},
+          "providerIds": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "finalSeason": {"type": "integer", "minimum": 1},
+          "banner": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sha256", "width", "height"],
+            "properties": {
+              "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "width": {"type": "integer", "minimum": 1, "maximum": 384},
+              "height": {"type": "integer", "minimum": 1, "maximum": 216}
+            }
+          },
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "width": {"type": "integer", "minimum": 1, "maximum": 200},
+          "height": {"type": "integer", "minimum": 1, "maximum": 300}
+        },
+        "dependentRequired": {
+          "sha256": ["width", "height"],
+          "width": ["sha256", "height"],
+          "height": ["sha256", "width"]
+        },
+        "allOf": [
+          {"if": {"required": ["finalSeason"]}, "then": {"properties": {"kind": {"const": "tv"}}}},
+          {"if": {"required": ["sha256"]}, "then": {"properties": {"providerIds": {"minItems": 1}}}}
+        ]
+      }
+    }
+  }
+}

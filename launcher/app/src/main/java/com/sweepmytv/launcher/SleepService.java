@@ -463,15 +463,18 @@ public class SleepService extends AccessibilityService {
     void openHome() {
         long now = SystemClock.elapsedRealtime();
         if (now - openedAt < REOPEN_GUARD_MS) return;  // the key and the window it brings up arrive together
+        if (otherLauncherChosen()) return;
         launchHome();
     }
 
     private void launchHome() {
         openedAt = SystemClock.elapsedRealtime();
         try {
-            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .setClassName(this, HomeActivity.class.getName())
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            Intent home = new Intent(Intent.ACTION_MAIN).setClass(this, HomeActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            // Keep the system Home task alive when the helper is only opening Sweep as an app (CleanYourTV #1274).
+            if (isDefaultHome()) home.addCategory(Intent.CATEGORY_HOME);
+            startActivity(home);
         } catch (Exception e) {
             Log.w(TAG, "Couldn't open Sweep TV: " + e);
         }

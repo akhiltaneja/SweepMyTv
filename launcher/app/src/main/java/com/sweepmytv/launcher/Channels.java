@@ -27,14 +27,14 @@ import java.util.Set;
  */
 final class Channels {
     private static final String TAG = "GlassChannels";
+    private static final String PRIME_VIDEO = "com.amazon.amazonvideo.livingroom";
     private static final int MAX_ITEMS = 15, ART_W = 440;  // cards are 400 px on screen (424 focused)
     /**
      * The first rows Sweep TV ever had (its author's, from Projectivy): kept for TVs that installed Sweep TV before the
      * general default, so their rows don't change under them. New installs start from the browsable rows instead.
      */
     private static final String[] FIRST_SHOWN = {"in.startv.hotstar|Top Picks For You",
-            "com.netflix.ninja|Netflix", "com.google.android.youtube.tv|Recommended for you",
-            "com.amazon.amazonvideo.livingroom|Prime Video"};
+            "com.netflix.ninja|Netflix", "com.google.android.youtube.tv|Recommended for you"};
 
     static final class Channel {
         String key, pkg, name, title;
@@ -60,6 +60,8 @@ final class Channels {
                 if (!TvContract.Channels.TYPE_PREVIEW.equals(cur.getString(3))) continue;
                 String pkg = cur.getString(1), name = cur.getString(2);
                 if (pkg == null || name == null || pm.getLeanbackLaunchIntentForPackage(pkg) == null) continue;
+                // Sweep already provides the Prime Video Recommendations row.
+                if (PRIME_VIDEO.equals(pkg) && "Prime Video".equalsIgnoreCase(name.trim())) continue;
                 long id = cur.getLong(0);
                 int count = count(c, id);
                 if (count == 0) continue;
@@ -175,7 +177,7 @@ final class Channels {
                 TvContract.PreviewPrograms.COLUMN_INTENT_URI, TvContract.PreviewPrograms.COLUMN_BROWSABLE,
                 TvContract.PreviewPrograms.COLUMN_SEASON_DISPLAY_NUMBER, TvContract.PreviewPrograms.COLUMN_EPISODE_DISPLAY_NUMBER,
                 TvContract.PreviewPrograms.COLUMN_EPISODE_TITLE, TvContract.PreviewPrograms.COLUMN_WEIGHT,
-                ENGAGED};
+                ENGAGED, TvContract.PreviewPrograms.COLUMN_TYPE, TvContract.PreviewPrograms.COLUMN_RELEASE_DATE};
         // Android declares the last-watched column for Watch Next only, but its table for channel cards has it too;
         // read it by name in case a TV's doesn't.
         try (Cursor cur = c.getContentResolver().query(TvContract.buildPreviewProgramsUriForChannel(ch.id), null, null, null, null)) {
@@ -211,6 +213,8 @@ final class Channels {
                 if (!episode.isEmpty()) m.append(m.length() > 0 ? " · " : "").append("Episode ").append(episode);
                 if (!epTitle.isEmpty() && !epTitle.equals(p.title)) m.append(m.length() > 0 ? " · " : "").append(epTitle);
                 p.meta = m.length() > 0 ? m.toString() : desc;
+                p.mediaKind = WatchNext.mediaKind(col[11] < 0 || cur.isNull(col[11]) ? -1 : cur.getInt(col[11]));
+                p.releaseDate = str(cur, col[12]);
                 p.intentUri = str(cur, col[4]).isEmpty() ? null : str(cur, col[4]);
                 String art = !str(cur, col[3]).isEmpty() ? str(cur, col[3]) : str(cur, col[2]);
                 p.id = (ch.key + "\n" + p.title + "\n" + art).hashCode();

@@ -19,6 +19,21 @@ final class ArtworkAssets {
     private ArtworkAssets(){}
     static File dir(Context c){return new File(c.getExternalFilesDir(null),"recent/title-artwork-v2");}
     static String hash(String value){return hex(digest().digest(value.getBytes(StandardCharsets.UTF_8)));}
+    static String fileHash(File file) {
+        MessageDigest sum = digest();
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[16384];
+            long count = 0;
+            for (int read; (read = in.read(buffer)) != -1;) {
+                count += read;
+                if (count > MAX_BYTES) return null;
+                sum.update(buffer, 0, read);
+            }
+            return hex(sum.digest());
+        } catch (IOException unavailable) {
+            return null;
+        }
+    }
     private static MessageDigest digest(){try{return MessageDigest.getInstance("SHA-256");}catch(Exception e){throw new IllegalStateException(e);}}
     private static String hex(byte[] bytes) {
         char[] digits = "0123456789abcdef".toCharArray();
@@ -37,6 +52,10 @@ final class ArtworkAssets {
     static int[] size(File f){if(f==null||!f.isFile())return new int[]{0,0};String key=f.getAbsolutePath()+":"+f.lastModified()+":"+f.length();int[] cached=SIZES.get(key);if(cached==null){BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);cached=new int[]{o.outWidth,o.outHeight};SIZES.put(key,cached);}return cached.clone();}
     static boolean landscape(File f){int[] s=size(f);return s[1]>0&&s[0]/(float)s[1]>=1.2f;}
     static boolean portrait(File f){int[] s=size(f);return s[0]>0&&s[1]>0&&s[0]/(float)s[1]<=.85f;}
+    static File titlePoster(Trending.Pick pick) {
+        if (portrait(pick.poster)) return pick.poster;
+        return portrait(pick.image) ? pick.image : null;
+    }
     static File load(Context c,String uri){return load(c,uri,dir(c));}
     static File load(Context c,String uri,File root){
         synchronized(LOCKS.computeIfAbsent(root.getAbsolutePath(),key->new Object())){return loadLocked(c,uri,root);}

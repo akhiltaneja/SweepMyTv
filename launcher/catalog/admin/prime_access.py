@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
+import json
 import re
 import subprocess
 from urllib.parse import urlsplit
@@ -15,7 +16,25 @@ def page_access(html):
     entitlements = {unescape(text).strip().casefold() for text in ENTITLEMENT.findall(html)}
     if entitlements & {"watch with a prime membership", "watch with prime", "included with prime"}:
         return "membership"
-    return "paid" if PAID_ACTION.search(html) else "unconfirmed"
+    if PAID_ACTION.search(html):return "paid"
+    return "membership" if structured_membership(html) else "unconfirmed"
+
+
+def structured_membership(html):
+    match=re.search(r'<script\b[^>]*\bid="dv-web-page-hydration-data"[^>]*>(.*?)</script>',html,re.S)
+    if not match:return False
+    try:
+        body=json.loads(match[1]).get("init",{}).get("preparations",{}).get("body",{})
+        state=body.get("atf",{}).get("state",{})
+        current=state.get("pageTitleId")
+        if not isinstance(current,str) or not current:return False
+        actions=state.get("action",{}).get("atf",{}).get(current,{}).get("primaryActions",[])
+        for action in actions:
+            data=json.loads(action.get("actionMetadata","{}"))
+            if (data.get("subscriptionType")=="PRIME" and data.get("benefitId")=="Prime"
+                    and data.get("actionType") in {"SUBSCRIBE","EXPAND_CARD_OPTION"}):return True
+    except (ValueError,AttributeError,TypeError):pass
+    return False
 
 
 def exact_offer(link):

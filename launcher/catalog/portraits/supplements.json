@@ -1,0 +1,57 @@
+[
+  {
+    "provider": "prime",
+    "providerId": "0TMZ739WDSSD02I8AFC7XQ105B",
+    "id": "tt31925820",
+    "title": "Dupahiya",
+    "kind": "tv",
+    "year": "2025",
+    "source": "https://www.primevideo.com/detail/0TMZ739WDSSD02I8AFC7XQ105B",
+    "posterPath": "/7kbmuNn37gENS4nq1CDSKGQbHia.jpg"
+  },
+  {
+    "provider": "prime",
+    "providerId": "0IR9VI8C4BBY3HMFMTDKFZ5RP5",
+    "id": "tt40856520",
+    "title": "Adarsh Baal Vidyalaya",
+    "kind": "tv",
+    "year": "2026",
+    "source": "https://www.primevideo.com/detail/0IR9VI8C4BBY3HMFMTDKFZ5RP5"
+  },
+  {
+    "provider": "prime",
+    "providerId": "0O0Y3RM5NIGN9SMVL6098UHNBR",
+    "id": "tt34773311",
+    "title": "Gram Chikitsalay",
+    "kind": "tv",
+    "year": "2025",
+    "source": "https://www.primevideo.com/detail/0O0Y3RM5NIGN9SMVL6098UHNBR"
+  },
+  {
+    "provider": "prime",
+    "providerId": "0TPA7F48GEJVGD8KKM1NC6QQ9Q",
+    "id": "tt30460310",
+    "title": "Spider-Noir",
+    "kind": "tv",
+    "year": "2026",
+    "source": "https://www.primevideo.com/detail/0TPA7F48GEJVGD8KKM1NC6QQ9Q"
+  },
+  {
+    "provider": "jiohotstar",
+    "providerId": "1271669415",
+    "id": "tt28650488",
+    "title": "The Super Mario Galaxy Movie",
+    "kind": "movie",
+    "year": "2026",
+    "source": "https://www.hotstar.com/in/movies/the-super-mario-galaxy-movie/1271669415"
+  },
+  {
+    "provider": "prime",
+    "providerId": "0PBFG5N3HA86BJ9IED4VCLMBIO",
+    "id": "tt28650488",
+    "title": "The Super Mario Galaxy Movie",
+    "kind": "movie",
+    "year": "2026",
+    "source": "https://www.primevideo.com/detail/0PBFG5N3HA86BJ9IED4VCLMBIO"
+  }
+]

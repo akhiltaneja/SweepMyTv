@@ -8,13 +8,12 @@ import java.util.List;
 
 /** A bounded circular title reel. Logical titles repeat; views and artwork caches do not grow. */
 public class PicksRow extends ViewGroup {
-    static final int LARGE_W = 440, SMALL_W = 134, CARD_H = 186, GAP = 18, LEFT = 40;
+    static final int CARD_H = 186, SMALL_W = CARD_H * 2 / 3, GAP = 18, LEFT = 40;
     private final float dp;
-    private int smallWidth = SMALL_W, expandedWidth = LARGE_W, cardHeight = CARD_H, gap = GAP;
+    private int cardWidth = SMALL_W, cardHeight = CARD_H;
     private int logicalCount, selected, cycle;
-    private Spring[] widths = new Spring[0];
     private final Spring camera = new Spring(0.32f, 0.86f, 0, 0.1f);
-    private boolean animating;
+    private boolean animating, looping = true;
     private Runnable onFrame;
     private long frameNanos;
     private final Runnable frame = this::step;
@@ -37,20 +36,20 @@ public class PicksRow extends ViewGroup {
         return Math.max(titles, ((needed + titles - 1) / titles) * titles);
     }
 
+    static int minimumTitlesToFill(int viewport, int width) {
+        return Math.max(1, (int) Math.ceil((viewport - LEFT + GAP) / (double) (width + GAP)));
+    }
+
+    static boolean canLoopWithoutRepeats(int titles, int viewport, int width) {
+        return titles > Math.ceil(viewport / (double) (width + GAP));
+    }
+
+    void setLooping(boolean enabled) { looping = enabled; }
+    boolean loops() { return looping; }
+
     void fixedCards(int width, int height) {
-        smallWidth = expandedWidth = width;
+        cardWidth = width;
         cardHeight = height;
-    }
-
-    static int expandedWidthFor(int width, int height) {
-        if (width <= 0 || height <= 0) return Math.round(CARD_H * 16f / 9);
-        return Math.max(1, Math.min(LARGE_W, Math.round(CARD_H * (float) width / height)));
-    }
-
-    void setExpandedWidth(int width, boolean animate) {
-        if (width == expandedWidth) return;
-        expandedWidth = width;
-        targets(animate);
     }
 
     void setOnFrame(Runnable r) { onFrame = r; }
@@ -64,10 +63,7 @@ public class PicksRow extends ViewGroup {
         logicalCount = titles;
         selected = Math.max(0, Math.min(anchor, titles - 1));
         cycle = 0;
-        widths = new Spring[views.size()];
-        for (int i = 0; i < widths.length; i++)
-            widths[i] = new Spring(0.32f, 0.86f, i == selected ? expandedWidth : smallWidth, 0.1f);
-        camera.snap(selected * (smallWidth + gap));
+        camera.snap(anchorOffset());
         requestLayout();
     }
 
@@ -77,25 +73,31 @@ public class PicksRow extends ViewGroup {
     void setAnchor(int anchor, boolean animate, int direction) {
         if (logicalCount == 0) return;
         int next = Math.max(0, Math.min(anchor, logicalCount - 1));
-        int delta = next - anchor();
-        if (direction != 0 && logicalCount > 1) delta = direction;
-        else if (Math.abs(delta) > logicalCount / 2) delta -= Integer.signum(delta) * logicalCount;
-        int position = selected + delta;
-        cycle += Math.floorDiv(position, getChildCount());
-        selected = Math.floorMod(position, getChildCount());
+        if (looping) {
+            int delta = next - anchor();
+            if (direction != 0 && logicalCount > 1) delta = direction;
+            else if (Math.abs(delta) > logicalCount / 2) delta -= Integer.signum(delta) * logicalCount;
+            int position = selected + delta;
+            cycle += Math.floorDiv(position, getChildCount());
+            selected = Math.floorMod(position, getChildCount());
+        } else {
+            selected = next;
+        }
         targets(animate);
     }
 
-    private float targetPeriod() {
-        return getChildCount() * (smallWidth + gap) + expandedWidth - smallWidth;
+    private int stride() { return cardWidth + GAP; }
+
+    private float anchorOffset() {
+        int offset = selected * stride();
+        if (looping || getChildCount() == 0) return offset;
+        float viewport = getResources().getDisplayMetrics().widthPixels / dp;
+        float rowWidth = getChildCount() * stride() - GAP + 2 * LEFT;
+        return Math.min(offset, Math.max(0, rowWidth - viewport));
     }
 
     private void targets(boolean animate) {
-        for (int i = 0; i < widths.length; i++) {
-            widths[i].target = i == selected ? expandedWidth : smallWidth;
-            if (!animate) widths[i].snap(widths[i].target);
-        }
-        camera.target = selected * (smallWidth + gap) + cycle * targetPeriod();
+        camera.target = anchorOffset() + cycle * getChildCount() * stride();
         if (!animate) {
             camera.snap(camera.target);
             rebase();
@@ -109,8 +111,8 @@ public class PicksRow extends ViewGroup {
     }
 
     private void rebase() {
-        // Only after settling: rebasing mid-resize would change the camera's phase.
-        camera.snap(selected * (smallWidth + gap));
+        // Rebase only after scrolling settles to preserve its direction through the wrap.
+        camera.snap(anchorOffset());
         cycle = 0;
     }
 
@@ -118,13 +120,17 @@ public class PicksRow extends ViewGroup {
         long now = System.nanoTime();
         float dt = frameNanos == 0 ? 1 / 60f : Math.min(0.05f, (now - frameNanos) / 1e9f);
         frameNanos = now;
+        if (advance(dt)) postOnAnimation(frame);
+        else animating = false;
+    }
+
+    /** Advance the same scroll geometry independently of the frame clock. */
+    boolean advance(float dt) {
         boolean moving = camera.step(dt);
-        for (Spring width : widths) moving |= width.step(dt);
         if (!moving) rebase();
         layoutItems();
         if (onFrame != null) onFrame.run();
-        if (moving) postOnAnimation(frame);
-        else animating = false;
+        return moving;
     }
 
     View anchorCard() {
@@ -136,8 +142,9 @@ public class PicksRow extends ViewGroup {
         int width = MeasureSpec.getMode(w) == MeasureSpec.UNSPECIFIED
                 ? getResources().getDisplayMetrics().widthPixels : MeasureSpec.getSize(w);
         int height = Math.round(cardHeight * dp);
+        int itemWidth = Math.round(cardWidth * dp);
         for (int i = 0; i < getChildCount(); i++)
-            getChildAt(i).measure(MeasureSpec.makeMeasureSpec(Math.round(widths[i].value * dp), MeasureSpec.EXACTLY),
+            getChildAt(i).measure(MeasureSpec.makeMeasureSpec(itemWidth, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
         setMeasuredDimension(width, height);
     }
@@ -151,23 +158,22 @@ public class PicksRow extends ViewGroup {
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) { layoutItems(); }
 
     private void layoutItems() {
-        float period = 0;
-        for (Spring width : widths) period += width.value + gap;
+        int stride = stride();
+        int period = getChildCount() * stride;
         if (period <= 0) return;
-        float base = 0;
         int height = Math.round(cardHeight * dp);
+        int width = Math.round(cardWidth * dp);
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
-            float position = base - camera.value;
+            float position = i * stride - camera.value;
             // Recycle fully to the left; the next cycle is already laid out at the right.
-            if (logicalCount > 1)
-                position -= (float) Math.floor((position + widths[i].value + gap) / period) * period;
-            int width = Math.round(widths[i].value * dp), x = Math.round((LEFT + position) * dp);
+            if (looping && logicalCount > 1)
+                position -= (float) Math.floor((position + stride) / period) * period;
+            int x = Math.round((LEFT + position) * dp);
             if (child.getMeasuredWidth() != width || child.isLayoutRequested())
                 child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
             child.layout(x, 0, x + width, height);
-            base += widths[i].value + gap;
         }
         invalidate();
     }

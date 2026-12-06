@@ -20,6 +20,7 @@ import android.view.View;
  */
 public class Backdrop extends View {
     private static final int W = 192, H = 108;      // ambient: enough for smooth gradients once filtered
+    private static final int MAX_WALLPAPER_LAYER_PIXELS = 1920 * 1080;
     private static final long FADE_MS = 450;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF full = new RectF();
@@ -95,12 +96,21 @@ public class Backdrop extends View {
         wallpaper = bmp != null;
         image = bmp;
         imageAlpha = 1f;
+        updateWallpaperLayer(getWidth(), getHeight());
         compose(false);
+    }
+
+    private void updateWallpaperLayer(int width, int height) {
+        // Keep the static photo and scrim in one GPU pass during focus changes. Cap the layer at 1080p.
+        boolean cache = wallpaper && isHardwareAccelerated() && width > 0 && height > 0
+                && (long) width * height <= MAX_WALLPAPER_LAYER_PIXELS;
+        int type = cache ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE;
+        if (getLayerType() != type) setLayerType(type, null);
     }
 
     private void compose(boolean fade) {
         if (wallpaper) {
-            // Drawn as it is, veil on top (onDraw): a full-size copy blended in advance would double its memory.
+            // Draw at the display size, with the veil on top. No second CPU-side copy of the photo.
             cur = prev = null;
             veil = null;
             invalidate();
@@ -163,6 +173,7 @@ public class Backdrop extends View {
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         themePreview = null;
+        updateWallpaperLayer(width, height);
     }
 
     @Override protected void onDraw(Canvas canvas) {

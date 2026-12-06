@@ -46,7 +46,8 @@ def find_tv(adb, serial, last_address):
             if len(fields := line.split()) >= 2
         )
         discovered = advertised_targets(adb_output(adb, "mdns", "services"), serial)
-        candidates = dict.fromkeys([*discovered, last_address, serial])
+        connected = (target for target, state in devices.items() if state == "device")
+        candidates = dict.fromkeys([*connected, *discovered, last_address, serial])
         for target in candidates:
             if not target:
                 continue
@@ -73,7 +74,9 @@ def remember_address(config, target):
 
 def tv_state(adb, target):
     output = adb_output(adb, "-s", target, "shell",
-                        "dumpsys window | grep mCurrentFocus; dumpsys power | grep mWakefulness=")
+                        "dumpsys window displays | grep mCurrentFocus || "
+                        "dumpsys window | sed '/^WINDOW MANAGER LAST ANR/,/^WINDOW MANAGER POLICY STATE/d' | grep mCurrentFocus; "
+                        "dumpsys power | grep mWakefulness=")
     focus = re.search(r"mCurrentFocus=.*? u\d+ ([^\s}]+)\}", output)
     foreground = focus.group(1) if focus else None
     wakefulness = re.search(r"mWakefulness=(\w+)", output)

@@ -13,10 +13,10 @@ sys.path.insert(0, str(HERE.parent / "admin"))
 from catalog_admin import export_feed, import_verified, initialize, read_input
 from catalog_admin import validate
 
-ASSETS_IGNORE = "/*\n!/catalog/\n/catalog/*\n!/catalog/IN.json\n"
+ASSETS_IGNORE = "/*\n!/catalog/\n/catalog/*\n!/catalog/IN.json\n!/catalog/portraits/\n/catalog/portraits/*\n!/catalog/portraits/IN.zip\n"
 TITLE_FIELDS = (
-    "id", "kind", "title", "provider", "row", "language", "year", "released",
-    "summary", "cast", "poster", "background", "link", "rating", "editorial_rank",
+    "id", "kind", "title", "provider", "row", "language", "languages", "year", "released",
+    "summary", "cast", "poster", "background", "poster_alt", "background_alt", "link", "rating", "editorial_rank",
 )
 PRIVATE_CONTENT = re.compile(
     rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
@@ -36,7 +36,7 @@ def published_snapshot(feed):
             title["editorial_rank"] = rank
         if not all(title.get(field) for field in ("language", "summary", "poster", "link")):
             raise ValueError("A published title is missing required TV metadata")
-        for field in ("link", "poster", "background"):
+        for field in ("link", "poster", "background", "poster_alt", "background_alt"):
             if title.get(field):
                 title[field] = urlsplit(title[field])._replace(query="", fragment="").geturl()
         titles.append(title)
@@ -55,7 +55,7 @@ def strip_url_parameters(feed):
         raise ValueError("Approved input must contain a title list")
     for row in rows:
         if isinstance(row, dict):
-            for key in ("link", "poster", "background"):
+            for key in ("link", "poster", "background", "poster_alt", "background_alt"):
                 if isinstance(row.get(key), str):
                     row[key] = urlsplit(row[key])._replace(query="", fragment="").geturl()
     return feed

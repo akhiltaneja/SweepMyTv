@@ -5,6 +5,8 @@
 /downloads/
 /upstream/
 /site-publication/
+/launcher/.tv-device.json
+/launcher/.tv-device-*.tmp
 /website/site-publication/
 /website/qa/
 **/node_modules/

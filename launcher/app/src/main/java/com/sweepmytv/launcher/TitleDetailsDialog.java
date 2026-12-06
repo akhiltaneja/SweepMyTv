@@ -58,10 +58,11 @@ final class TitleDetailsDialog extends Dialog {
         artwork = new ImageView(context);
         artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        File image = ArtworkAssets.portrait(pick.poster) ? pick.poster : pick.image;
-        if (image != null && image.isFile()) {
+        File image = ArtworkAssets.titlePoster(pick);
+        String chartUrl = ImdbPosters.source(pick);
+        if (image != null && image.isFile() || chartUrl != null) {
             art.addView(artwork, new FrameLayout.LayoutParams(-1, -1));
-            images.bind(artwork, image, posterWidth, height, false, true);
+            images.bind(artwork, image, posterWidth, height, false, true, true, chartUrl);
         } else if (icon != null) {
             artwork.setImageDrawable(copy(icon));
             art.addView(artwork, new FrameLayout.LayoutParams(px(72), px(72), Gravity.CENTER));

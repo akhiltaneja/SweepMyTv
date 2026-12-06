@@ -53,6 +53,12 @@ final class ManagedCatalog {
             "ch-static-image-prod.s3.ap-south-1.amazonaws.com");
     private static final int MAX_BYTES = 512 * 1024;
 
+    static String providerForPackage(String pkg) {
+        if ("com.xiaomitv.sonyliv".equals(pkg)) return "sony-liv";
+        for (Service service : Service.values()) if (service.pkg.equals(pkg)) return service.id;
+        return "";
+    }
+
     static boolean hasInstalledProvider(Predicate<String> installed) {
         for (Service service : Service.values()) if (installed.test(service.pkg)) return true;
         return false;
@@ -187,6 +193,7 @@ final class ManagedCatalog {
             pick.market = region;
             String lang = item.optString("language");
             pick.lang = lang.matches("[a-z]{2}") ? lang : "";
+            pick.languages = ContentLanguages.read(item.optJSONArray("languages"));
             pick.meta = ("movie".equals(kind) ? "Film" : "Series") + " · " + service.label;
             pick.overview = item.optString("summary");
             pick.cast = item.optString("cast");
@@ -201,6 +208,18 @@ final class ManagedCatalog {
             pick.backdropPath = background;
             pick.poster = poster == null ? null : imageFile(cache, poster);
             pick.image = background == null ? pick.poster : imageFile(cache, background);
+            if (sweep) {
+                pick.catalogPoster = pick.poster;
+                pick.catalogImage = pick.image;
+                pick.alternatePosterPath = alternate(item.optString("poster_alt"), poster);
+                pick.alternateBackdropPath = alternate(item.optString("background_alt"), background);
+                File alternates = new File(cache, "alternates");
+                pick.alternatePoster = pick.alternatePosterPath == null ? null : imageFile(alternates, pick.alternatePosterPath);
+                pick.alternateImage = pick.alternateBackdropPath == null ? null : imageFile(alternates, pick.alternateBackdropPath);
+                long now = System.currentTimeMillis();
+                pick.poster = ArtworkRotation.choose(pick.catalogIdentity(), pick.poster, pick.alternatePoster, true, now);
+                pick.image = ArtworkRotation.choose(pick.catalogIdentity(), pick.image, pick.alternateImage, false, now);
+            }
 
             String link = item.optString("link");
             String host = httpsHost(link);
@@ -214,6 +233,13 @@ final class ManagedCatalog {
 
     private static File imageFile(File cache, String url) {
         return new File(cache, ArtworkAssets.hash(url) + ".jpg");
+    }
+
+    private static String alternate(String url, String primary) {
+        if (!"image.tmdb.org".equals(httpsHost(url)) || url.equals(primary)
+                || !Uri.parse(url).getPath().matches("/t/p/(w[0-9]{2,4}|original)/[A-Za-z0-9_.-]+\\.(jpg|jpeg|png|webp)")) return null;
+        if (primary != null && Uri.parse(url).getLastPathSegment().equals(Uri.parse(primary).getLastPathSegment())) return null;
+        return url;
     }
 
     private static String art(String url) {

@@ -100,13 +100,20 @@ final class Trending {
         int id;
         String kind;     // "movie" or "tv"
         String title, pkg, service, tab, lang = "", market = "";
+        Set<String> languages = java.util.Collections.emptySet();
         File image;          // landscape picture (TMDB backdrop, or the app's artwork)
         File poster;         // TMDB poster, for the small portrait cards; null when there is none
         transient String backdropPath, posterPath;  // TMDB image paths, while a refresh downloads them
+        File catalogPoster, catalogImage, alternatePoster, alternateImage;
+        transient String alternatePosterPath, alternateBackdropPath;
         boolean savedResume; // Last known Apple TV entry while its provider is republishing after startup.
         String displayMeta(){return meta+(savedResume?" · Saved resume":"");}
         long at;            // Recently watched: when it was last watched
         String intentUri;   // Recently watched (Watch Next): opens the right title or episode; a trailer pick: the trailer
+        String providerContentId = ""; // Android provider-local ID, used only when verified in the regional index.
+        boolean regionalPortraitChecked;
+        File resumeBanner; // A matched title-level landscape cover, separate from a playback still.
+        transient File providerTitleArt;
         String mediaKind = "", providerGenres = "";
         String meta = "";   // the line under a big card, e.g. "Film · Action · Telugu · Netflix"
         String overview = "", year = "", releaseDate = "";
@@ -231,9 +238,9 @@ final class Trending {
 
     List<Pick> cached() {
         String engine = catalogSource();
-        if (BuildConfig.CATALOG_COMPARISON && "tmdb".equals(engine)) {
+        if ("tmdb".equals(engine)) {
             List<Pick> titles = key() == null ? new ArrayList<>() : cachedTmdb();
-            if (!titles.isEmpty()) return sourceTitles(titles, "TMDB");
+            if (!titles.isEmpty() || !BuildConfig.CATALOG_COMPARISON) return sourceTitles(titles, "TMDB");
         }
         List<Pick> titles = strictSweep(engine);
         if (!titles.isEmpty()) return sourceTitles(titles, "streamradar".equals(engine) ? "StreamRadar" : "Sweep TV");
@@ -297,6 +304,11 @@ final class Trending {
         return ready;
     }
 
+    List<Pick> titleLanguageCatalog() {
+        // Match published titles against the saved catalog before any display-language filtering.
+        return sweepPool("sweep");
+    }
+
     private List<Pick> sweepPool(String engine) {
         if (BuildConfig.CATALOG_COMPARISON && "streamradar".equals(engine)) {
             try {
@@ -313,7 +325,7 @@ final class Trending {
         Set<String> chosen = languages();
         List<Pick> out = new ArrayList<>();
         for (Pick pick : sweepPool(engine)) {
-            if (market.equals(pick.market) && installed(pick.pkg) && ContentLanguages.allows(chosen, pick.lang)) out.add(pick);
+            if (market.equals(pick.market) && installed(pick.pkg) && ContentLanguages.allows(chosen, pick)) out.add(pick);
         }
         return out;
     }
@@ -333,7 +345,7 @@ final class Trending {
             if (!installedApp && hasProvider) break;
             for (Pick p : pool) {
                 if (out.size() == 8) return out;
-                if (installed(p.pkg) != installedApp || !ContentLanguages.allows(chosen, p.lang)
+                if (installed(p.pkg) != installedApp || !ContentLanguages.allows(chosen, p)
                         || requireReady && !readySweepPick(p)
                         || !seen.add(p.catalogIdentity())) continue;
                 String language = p.lang.isEmpty() ? "Language unknown" : Region.language(p.lang);
@@ -367,6 +379,7 @@ final class Trending {
                 p.poster = poster.isEmpty() || !new File(cache, poster).isFile() ? null : new File(cache, poster);
                 p.tab = o.optString("tab", TRENDING);
                 p.lang = o.optString("lang", "");
+                p.languages = ContentLanguages.read(o.optJSONArray("languages"));
                 p.market = o.optString("market");
                 if (!p.market.isEmpty() && !market.equals(p.market)) continue;
                 if (Recommendations.isAppRow(p.tab) && (!market.equals(p.market) || !o.optBoolean("availability_verified"))) continue;
@@ -380,7 +393,7 @@ final class Trending {
                 p.releaseDate=o.optString("release_date","");p.weeklyTrending=o.optBoolean("weekly_trending",false);
                 String uri = o.optString("uri", "");
                 p.intentUri = uri.isEmpty() ? null : uri;
-                if (ContentLanguages.allows(chosen,p.lang) && p.image.isFile() && installed(p.pkg)) out.add(p);
+                if (ContentLanguages.allows(chosen,p) && p.image.isFile() && installed(p.pkg)) out.add(p);
             }
         } catch (Exception e) {
             // Nothing saved yet.
@@ -420,6 +433,7 @@ final class Trending {
         String cc = Region.country(ctx);
         String source = catalogSource();
         if (source.isEmpty() || running || worker.isShutdown()) return;
+        if ("tmdb".equals(source) && key == null && !BuildConfig.CATALOG_COMPARISON) return;
         long now = System.currentTimeMillis();
         // A new key fetches right away instead of waiting out the old key's timers.
         String was = prefs.getString("region", null);
@@ -449,7 +463,7 @@ final class Trending {
             };
             try {
                 try {
-                    if (BuildConfig.CATALOG_COMPARISON && "tmdb".equals(source) && key != null) fetch(key);
+                    if ("tmdb".equals(source) && key != null) fetch(key);
                     else fetchSweep(cc, source, publish);
                     // If the languages changed meanwhile, the next check fetches again.
                     prefs.edit().putLong("ok_at", now).putString("languages_fetched", langs).apply();
@@ -523,6 +537,7 @@ final class Trending {
             List<Pick> ordered = artworkOrder(picks);
             downloadManagedPhase(ordered, true, images, publish, engine);
             if (engine.equals(catalogSource())) downloadManagedPhase(ordered, false, images, publish, engine);
+            if (engine.equals(catalogSource())) downloadManagedAlternates(ordered, images, engine);
         } finally {
             images.shutdownNow();
         }
@@ -545,7 +560,8 @@ final class Trending {
             throws InterruptedException {
         Map<File,String> jobs = new LinkedHashMap<>();
         for (Pick pick : picks) {
-            File file = portraits ? pick.poster : pick.image;
+            File file = portraits ? (pick.catalogPoster == null ? pick.poster : pick.catalogPoster)
+                    : (pick.catalogImage == null ? pick.image : pick.catalogImage);
             String url = portraits ? pick.posterPath : pick.backdropPath;
             if (file != null && url != null && !file.isFile()) jobs.putIfAbsent(file, url);
         }
@@ -568,6 +584,33 @@ final class Trending {
                 dirty = false;
             }
         }
+    }
+
+    /** Optional images are warmed only after every primary image, without republishing visible cards. */
+    private void downloadManagedAlternates(List<Pick> picks, ExecutorService images, String engine)
+            throws InterruptedException {
+        Map<File, String> jobs = new LinkedHashMap<>();
+        for (Pick pick : picks) for (boolean portrait : new boolean[]{true, false}) {
+            File file = portrait ? pick.alternatePoster : pick.alternateImage;
+            String url = portrait ? pick.alternatePosterPath : pick.alternateBackdropPath;
+            if (file != null && url != null && jobs.size() < 96) jobs.putIfAbsent(file, url);
+        }
+        Set<File> directories = new HashSet<>();
+        List<java.util.concurrent.Future<?>> pending = new ArrayList<>();
+        jobs.forEach((file, url) -> {
+            directories.add(file.getParentFile());
+            pending.add(images.submit(() -> {
+                if (!engine.equals(catalogSource()) || file.isFile()) return;
+                file.getParentFile().mkdirs();
+                try { download(url, file, true); } catch (Exception ignored) { }
+            }));
+        });
+        int completed = 0;
+        for (java.util.concurrent.Future<?> job : pending) {
+            try { job.get(); } catch (ExecutionException ignored) { }
+            if (++completed % PARALLEL == 0) for (File directory : directories) ArtworkRotation.prune(directory);
+        }
+        for (File directory : directories) ArtworkRotation.prune(directory);
     }
 
     private void fetch(String key) throws Exception {
@@ -1043,6 +1086,7 @@ final class Trending {
         p.tab = tab;
         p.market = region;
         p.lang = o.optString("original_language", "");
+        p.languages = ContentLanguages.read(o.optJSONArray("languages"));
         p.title = o.optString(kind.equals("tv") ? "name" : "title", "");
         p.overview = o.optString("overview", "");
         String date = o.optString(kind.equals("tv") ? "first_air_date" : "release_date", "");
@@ -1130,7 +1174,7 @@ final class Trending {
         Set<String> keep = new HashSet<>();
         for (Pick p : picks) {
             a.put(new JSONObject().put("id", p.id).put("kind", p.kind).put("tab", p.tab).put("title", p.title)
-                    .put("pkg", p.pkg).put("service", p.service).put("lang", p.lang).put("meta", p.meta).put("image", p.image.getName())
+                    .put("pkg", p.pkg).put("service", p.service).put("lang", p.lang).put("languages", new JSONArray(p.languages)).put("meta", p.meta).put("image", p.image.getName())
                     .put("poster", p.poster == null ? "" : p.poster.getName()).put("uri", p.intentUri == null ? "" : p.intentUri)
                     .put("overview",p.overview).put("year",p.year).put("rating",p.rating)
                     .put("external_id",p.externalId).put("cast",p.cast).put("rating_source",p.ratingSource)
@@ -1298,6 +1342,14 @@ final class Trending {
     }
 
     private static void download(String url, File to, boolean managed) throws IOException {
+        download(url,to,managed,managed ? 12L*1024*1024 : Long.MAX_VALUE);
+    }
+
+    static void downloadChartPoster(String url, File to, long limit) throws IOException {
+        download(url,to,true,limit);
+    }
+
+    private static void download(String url, File to, boolean managed, long limit) throws IOException {
         File directory = to.getParentFile();
         if (directory != null && !directory.isDirectory()
                 && !directory.mkdirs() && !directory.isDirectory()) {
@@ -1323,10 +1375,10 @@ final class Trending {
             if (managed && (c.getResponseCode() != 200 || c.getContentType() == null
                     || !c.getContentType().startsWith("image/"))) throw new IOException("Managed image unavailable");
             byte[] b = new byte[16384];
-            int total = 0;
+            long total = 0;
             for (int n; (n = in.read(b)) > 0; ) {
                 total += n;
-                if (managed && total > 12 * 1024 * 1024) throw new IOException("Managed image exceeds size limit");
+                if (total > limit) throw new IOException("Managed image exceeds size limit");
                 out.write(b, 0, n);
             }
         } catch (IOException e) {

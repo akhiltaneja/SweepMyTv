@@ -26,7 +26,7 @@ Screenshots show development builds running on a Redmi TV. Check the [release no
 
 SweepMyTV runs on **Android TV and Google TV devices with Android 8.0 or newer** that allow APK installation. For phone, laptop, and assisted setup, see the [installation guide](docs/INSTALL.md). It also covers [first launch](docs/INSTALL.md#first-launch) and the optional Home and Continue Watching permissions.
 
-**Current download** · [`1.3.0-sweep.151`](https://github.com/akhiltaneja/SweepMyTv/releases/tag/v1.3.0-sweep.151) (build 197) passed local checks and an in-place update on the Redmi Android TV 10 test device. See [Tested TVs](#tested-tvs) for model-specific coverage.
+**Current download** · Get the signed preview and release notes on [GitHub Releases](https://github.com/akhiltaneja/SweepMyTv/releases). See [Tested TVs](#tested-tvs) for model-specific coverage.
 
 ## Feature tour
 

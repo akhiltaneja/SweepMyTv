@@ -16,13 +16,16 @@ language separately and interleave their results; weekly global trends are filte
 by original_language. An English-only discovery fallback cannot bypass a Hindi-only
 choice. Region still limits subscription availability on installed services.
 
-Continue Watching includes all languages. The Continue tab, Trending and recent
-tabs, and the Continue Watching row below the dock have separate controls. Pick
-which apps can appear and choose title artwork or playback stills. The Apple TV
-resume fallback survives turning off Apple TV in Continue Watching. App-published recommendation cards with no verifiable original-language
-metadata are hidden under a specific language selection. This may hide whole
-provider rows; it never guesses a film's language from the title, poster, region or
-audio tracks. F1, weather, installed apps and other non-film widgets are unaffected.
+Continue Watching uses the same original-language selection for movies and series.
+It matches playback titles to saved catalog metadata. A specific language selection
+hides titles whose original language is unknown. Choose All languages to see them
+again. YouTube videos still follow the separate YouTube switch.
+Pick which apps can appear and choose title artwork or playback stills. The Apple TV
+resume fallback survives turning off Apple TV in Continue Watching. App-published
+cards use original-language metadata from matching titles in the saved regional
+catalog. A specific language selection can hide cards and rows without verified
+matches. App sections shows which rows have titles ready on Home. F1, weather,
+installed apps and other non-film widgets are unaffected.
 
 Settings → Profile and greeting includes a profile-picture menu, twelve bundled
 DiceBear Thumbs flat illustrations, Surprise me, and a one-use phone-photo upload.

@@ -106,6 +106,16 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".SweepDream"
+            android:exported="true"
+            android:label="@string/clock_screen_saver"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+            </intent-filter>
+        </service>
+
         <!-- Control Center: Turn off now / sleep timer (the "lock" action); typing a match into JioHotstar's search. -->
         <service
             android:name=".SleepService"

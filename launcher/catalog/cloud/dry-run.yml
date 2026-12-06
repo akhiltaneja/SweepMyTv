@@ -2,13 +2,19 @@ name: Private India catalog dry run
 
 on:
   schedule:
-    - cron: '30 0,6,12,18 * * *'
+    # UTC: the daily run is 06:00 IST; the other runs are 12:00, 18:00 and 00:00 IST.
+    - cron: '30 0 * * *'
+    - cron: '30 6,12,18 * * *'
   workflow_dispatch:
     inputs:
       mode:
         type: choice
-        options: [public-source-probe, compare, refresh]
+        options: [public-source-probe, compare, refresh, republish]
         default: public-source-probe
+      expand_library:
+        type: boolean
+        default: false
+        description: Also discover older eligible Netflix and Apple TV titles
 
 permissions:
   contents: read
@@ -36,15 +42,24 @@ jobs:
         if: inputs.mode == 'public-source-probe'
         run: |
           python3 launcher/catalog/cloud/probe.py --output "$RUNNER_TEMP/catalog-comparison"
+      - name: Restore the last accepted catalogue for publication
+        if: inputs.mode == 'republish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalog-state&per_page=10" \
+            --jq '[.artifacts[] | select(.expired == false)] | max_by(.created_at, .id).workflow_run.id // empty')
+          test -n "$run_id"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name catalog-state --dir "$RUNNER_TEMP/accepted"
       - name: Restore the private catalog
-        if: github.event_name == 'schedule' || inputs.mode != 'public-source-probe'
+        if: github.event_name == 'schedule' || inputs.mode == 'refresh' || inputs.mode == 'compare'
         env:
           GH_TOKEN: ${{ github.token }}
           SAVE_STATE: ${{ github.event_name == 'schedule' || inputs.mode == 'refresh' }}
         run: |
           if [ "$SAVE_STATE" = true ]; then
             run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalog-state&per_page=10" \
-              --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
+              --jq '[.artifacts[] | select(.expired == false)] | max_by(.created_at, .id).workflow_run.id // empty')
             if [ -n "$run_id" ]; then
               gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name catalog-state --dir "$RUNNER_TEMP"
               exit 0
@@ -53,13 +68,18 @@ jobs:
           gh release download catalog-baseline --repo "$GITHUB_REPOSITORY" \
             --pattern catalog.sqlite3 --dir "$RUNNER_TEMP"
       - name: Refresh and compare
-        if: github.event_name == 'schedule' || inputs.mode != 'public-source-probe'
+        if: github.event_name == 'schedule' || inputs.mode == 'refresh' || inputs.mode == 'compare'
         env:
           SWEEP_TMDB_TOKEN: ${{ secrets.SWEEP_TMDB_TOKEN }}
           SAVE_STATE: ${{ github.event_name == 'schedule' || inputs.mode == 'refresh' }}
+          EXPAND_LIBRARY: ${{ inputs.expand_library }}
+          SWEEP_CATALOG_SCHEDULE: ${{ github.event.schedule }}
         run: |
           test -n "$SWEEP_TMDB_TOKEN"
           args=(--db "$RUNNER_TEMP/catalog.sqlite3" --output "$RUNNER_TEMP/catalog-comparison")
+          if [ "$EXPAND_LIBRARY" = true ]; then
+            args+=(--expand-providers sony-liv netflix apple-tv-plus tmdb)
+          fi
           if [ "$SAVE_STATE" = true ]; then
             args+=(--save-state "$RUNNER_TEMP/accepted/catalog.sqlite3")
           fi
@@ -70,10 +90,10 @@ jobs:
         with:
           name: catalog-state
           path: ${{ runner.temp }}/accepted/catalog.sqlite3
-          retention-days: 30
+          retention-days: 7
           if-no-files-found: error
       - name: Publish the TV catalogue to Cloudflare
-        if: github.event_name == 'schedule' || inputs.mode == 'refresh'
+        if: github.event_name == 'schedule' || inputs.mode == 'refresh' || inputs.mode == 'republish'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -84,7 +104,18 @@ jobs:
             exit 0
           fi
           python3 launcher/catalog/cloud/prepare-public.py --db "$RUNNER_TEMP/accepted/catalog.sqlite3"
+          python3 -m pip install --quiet Pillow==11.3.0
+          python3 -m unittest discover -s launcher/tests -p test_regional_artwork.py
+          python3 launcher/catalog/portraits/build.py --db "$RUNNER_TEMP/accepted/catalog.sqlite3" --output launcher/catalog/cloud/public/catalog/portraits/IN.zip
           npx --yes --package=wrangler@4.164.0 wrangler deploy --cwd launcher/catalog/cloud
+      - name: Sync the private library inspection page
+        if: github.event_name == 'schedule' || inputs.mode == 'refresh'
+        env:
+          SWEEP_REVIEW_SITE_TOKEN: ${{ secrets.SWEEP_REVIEW_SITE_TOKEN }}
+        run: |
+          python3 launcher/catalog/cloud/prepare-review.py \
+            --db "$RUNNER_TEMP/accepted/catalog.sqlite3" \
+            --output "$RUNNER_TEMP/review-snapshot.json" --upload
       - name: Save the private report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

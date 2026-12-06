@@ -79,11 +79,15 @@ public class Meters extends View {
         return bytes < 1e9 ? Math.round(bytes / 1e6) + " MB" : String.format(Locale.getDefault(), "%.1f GB", bytes / 1e9);
     }
 
-    @Override protected void onMeasure(int width, int height) {
+    int contentWidth() {
         float desiredWidth = 2 * HeaderWidgetStyle.PADDING;
         for (int i = 0; i < values.size(); i++) desiredWidth += columnWidth(i);
         desiredWidth += Math.max(0, values.size() - 1) * COLUMN_GAP;
-        setMeasuredDimension(resolveSize(Math.round(desiredWidth * dp), width),
+        return Math.round(desiredWidth * dp);
+    }
+
+    @Override protected void onMeasure(int width, int height) {
+        setMeasuredDimension(resolveSize(contentWidth(), width),
                 resolveSize(Math.round(36 * dp), height));
     }
 

@@ -85,6 +85,10 @@ final class ContinueOptions {
         return !prefs(c).getStringSet(EXCLUDED_APPS, java.util.Collections.emptySet()).contains(pkg);
     }
 
+    static boolean languageAllowed(java.util.Set<String> selected, Trending.Pick pick) {
+        return isYouTube(pick.pkg) || ContentLanguages.allows(selected, pick);
+    }
+
     static void setIncluded(Context c, String pkg, boolean included) {
         SharedPreferences prefs = prefs(c);
         if (isYouTube(pkg)) {

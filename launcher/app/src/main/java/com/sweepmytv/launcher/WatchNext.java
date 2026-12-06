@@ -38,6 +38,10 @@ final class WatchNext {
     private WatchNext() { }
 
     static List<Trending.Pick> load(Context c) {
+        return load(c, entry -> null);
+    }
+
+    static List<Trending.Pick> load(Context c, java.util.function.Function<Trending.Pick, Trending.Pick> catalogTitle) {
         List<Trending.Pick> out = new ArrayList<>();
         File dir = new File(c.getExternalFilesDir(null), "recent/watchnext");
         boolean hideSpoilers = hideSpoilers(c);
@@ -53,6 +57,7 @@ final class WatchNext {
                 TvContract.WatchNextPrograms.COLUMN_INTENT_URI, TvContract.WatchNextPrograms.COLUMN_BROWSABLE,
                 TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS, TvContract.WatchNextPrograms.COLUMN_TYPE,
                 TvContract.WatchNextPrograms.COLUMN_CANONICAL_GENRE, TvContract.WatchNextPrograms.COLUMN_RELEASE_DATE,
+                TvContract.WatchNextPrograms.COLUMN_CONTENT_ID,
         };
         try (Cursor cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, cols, null, null,
                 TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS + " DESC")) {
@@ -106,8 +111,9 @@ final class WatchNext {
                 p.mediaKind = mediaKind(contentType);
                 p.providerGenres = genreLabels(str(cur, 14));
                 p.releaseDate = str(cur, 15);
+                p.providerContentId = str(cur, 16);
+                boolean titleLevel=contentType==TvContract.WatchNextPrograms.TYPE_MOVIE||contentType==TvContract.WatchNextPrograms.TYPE_TV_SERIES||contentType==TvContract.WatchNextPrograms.TYPE_TV_SEASON;
                 if (ContinueOptions.titleArtwork(c)) {
-                    boolean titleLevel=contentType==TvContract.WatchNextPrograms.TYPE_MOVIE||contentType==TvContract.WatchNextPrograms.TYPE_TV_SERIES||contentType==TvContract.WatchNextPrograms.TYPE_TV_SEASON;
                     TitleArtwork.apply(c,p,str(cur,9),str(cur,8),titleLevel);
                     if(p.poster!=null)keep.add(p.poster.getName());
                 } else if (hideSpoilers && type == TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT) {
@@ -115,6 +121,7 @@ final class WatchNext {
                     File poster = posterArt.isEmpty() || posterArt.equals(str(cur, 8)) ? null : cached(c, dir, posterArt);
                     if (poster != null && landscape(poster)) {
                         p.image = poster;
+                        if(titleLevel || !AppleResumeCache.PACKAGE.equals(pkg) && !TitleArtwork.prefersCatalog(pkg))p.resumeBanner=poster;
                     } else {
                         File still = art.isEmpty() ? null : cached(c, dir, art);
                         p.image = still == null ? null : blurred(still);
@@ -126,7 +133,14 @@ final class WatchNext {
                     String posterUri = str(cur, 9);
                     File poster = posterUri.isEmpty() ? null : posterUri.equals(art) ? p.image : cached(c, dir, posterUri);
                     if (ArtworkAssets.portrait(poster)) p.poster = poster;
+                    if (ArtworkAssets.landscape(poster) && (titleLevel || !posterUri.equals(str(cur,8))
+                            && !AppleResumeCache.PACKAGE.equals(pkg) && !TitleArtwork.prefersCatalog(pkg))) p.resumeBanner=poster;
+                    if (ArtworkAssets.landscape(poster) && !ArtworkAssets.landscape(p.image)) {
+                        if (ArtworkAssets.portrait(p.image)) p.poster=p.image;
+                        p.image=poster;
+                    }
                 }
+                if (p.resumeBanner != null) keep.add(p.resumeBanner.getName());
                 if (p.image != null) keep.add(p.image.getName());
                 out.add(p);
             }
@@ -139,6 +153,7 @@ final class WatchNext {
         }
         if(allowCache)out=AppleResumeCache.reconcile(c,out,applePublished,System.currentTimeMillis());
         TitleArtwork.resolveRecent(c,out);
+        TitleArtwork.fillCatalogPosters(out,catalogTitle,url -> ArtworkAssets.load(c,url));
         if(complete)AppleResumeCache.saveHome(c,out,System.currentTimeMillis());
         for(Trending.Pick p:out){if(p.image!=null)keep.add(p.image.getName());if(p.poster!=null)keep.add(p.poster.getName());}
         if (!ContinueOptions.include(c, AppleResumeCache.PACKAGE)) {
@@ -153,7 +168,7 @@ final class WatchNext {
         return out;
     }
 
-    private static String mediaKind(int type) {
+    static String mediaKind(int type) {
         switch (type) {
             case TvContract.WatchNextPrograms.TYPE_MOVIE:
                 return "movie";

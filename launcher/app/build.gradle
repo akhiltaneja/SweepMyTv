@@ -41,8 +41,8 @@ android {
                 groovy.json.JsonOutput.toJson(providers.gradleProperty('sweepInstallCountUrl').getOrElse(''))
         manifestPlaceholders.catalogNetworkConfig = catalogComparison ? '@xml/catalog_comparison_network' : '@xml/catalog_network'
         // Each release: versionName as in CHANGELOG.md, versionCode one higher (Android installs only higher codes as updates).
-        versionCode 197
-        versionName '1.3.0-sweep.151'
+        versionCode 242
+        versionName '1.3.0-sweep.196'
     }
     if (copyComparisonCatalog != null) sourceSets.main.assets.srcDir(comparisonAssetDir)
     sourceSets.main.assets.srcDir(buildModeAssets)

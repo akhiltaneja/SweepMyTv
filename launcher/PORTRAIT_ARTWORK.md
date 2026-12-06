@@ -1,4 +1,19 @@
-# Portrait artwork consistency — build 67
+# Portrait artwork consistency
+
+## Continue Watching card rule, Sweep TV 1.3.0-sweep.169
+
+Compact Continue Watching cards require portrait-oriented artwork. The renderer
+checks the decoded dimensions even when a provider or cached record calls the
+image a poster. A valid poster fills the compact role. If a poster is unavailable,
+the compact card shows its title, provider and progress. Landscape art can appear
+when the card expands. The renderer applies this rule on every size change.
+
+Sweep TV looks up missing posters using a provider and title match. A small set
+of confirmed show identities covers titles missing from the rotating catalogue.
+The Grand Tour has two editions with the same title. Sweep TV can use its 2026
+poster when the Prime Video identifier or a known cover verifies the edition.
+
+## Original artwork matching, build 67
 
 Continue Watching, Recommended for you and New releases validate the actual image
 orientation before treating a file as a portrait poster. The name of the provider
@@ -29,3 +44,28 @@ References:
 - https://developer.themoviedb.org/reference/search-tv
 - https://developer.themoviedb.org/reference/tv-series-details
 - https://developer.themoviedb.org/reference/tv-series-images
+
+## Optional catalogue artwork, Sweep TV 1.3.0-sweep.157
+
+The producer can publish `poster_alt` and `background_alt`, at most one of each,
+from the same independently matched TMDB title. Candidates must have suitable
+dimensions and an English or original-language tag. This favours lettered art;
+the language tag does not prove text readability. Unavailable or unsuitable
+alternates are omitted without removing an otherwise eligible title. Ratings,
+provider availability and title identity keep their existing checks.
+
+The hosted-feed reader ignores these optional fields on older launcher versions.
+The new reader chooses between cached variants with a random device-local seed
+and the six-hour recommendation window. A title has the same choice across its
+rows. Choices remain stable within the window, including when an alternate
+finishes downloading. A new launcher process can choose a different variant.
+An evicted or invalid alternate falls back to the primary image.
+
+All primary portraits and backgrounds download before optional images. At most
+96 unique optional images are considered per refresh, in shelf/provider order.
+Optional files live in a separate directory, pruned during warming to 128 files
+and 48 MiB, independently of primary art and the existing decoded bitmap cache.
+No timer swaps images under the remote's focus. Artwork rotation does not change
+release dates, the recommendation identity, or the Recently released category.
+No impression/click tracking or user data upload is introduced. Rotation alone
+does not establish which picture a person prefers.

@@ -7,6 +7,10 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.AdaptiveIconDrawable;
@@ -24,7 +28,8 @@ final class AppEntry {
     private boolean loaded, customBannerLoaded;
     private Drawable banner;
     private Drawable icon;
-    private Drawable sonyLivDockLogo;
+    private Bitmap sonyDockArt;
+    private boolean sonyCircle;
     private Bitmap dockArtwork;
     private int glow = 0;
     private int[] glowPalette;
@@ -47,21 +52,53 @@ final class AppEntry {
         return Cricket.SONYLIV.equals(pkg) || XIAOMI_SONY_LIV.equals(pkg);
     }
 
-    boolean usesCustomBanner() { return customBannerLoaded; }
-
-    /** The official Sony LIV app ships a sharper mark than the one baked into its TV banner. */
+    /** Sony LIV ships separate landscape and square artwork in its TV app. */
     @android.annotation.SuppressLint("DiscouragedApi")
-    Drawable sonyLivDockLogo(PackageManager pm) {
-        if (!Cricket.SONYLIV.equals(pkg) || usesCustomBanner()) return null;
-        if (sonyLivDockLogo != null) return sonyLivDockLogo;
-        try {
-            android.content.res.Resources resources = pm.getResourcesForApplication(info.applicationInfo);
-            int id = resources.getIdentifier("ic_sony_logo", "mipmap", pkg);
-            if (id != 0) sonyLivDockLogo = resources.getDrawable(id, null);
-        } catch (PackageManager.NameNotFoundException | android.content.res.Resources.NotFoundException ignored) {
-            // Older installs can still use the packaged TV banner.
+    Drawable sonyDockArt(PackageManager pm, int width, int height, boolean circle) {
+        if (!isSonyLiv()) return null;
+        load(pm);
+        if (width > height) return banner;
+        if (customBannerLoaded) return null;
+        if (sonyDockArt == null || sonyDockArt.getWidth() != width || sonyDockArt.getHeight() != height || sonyCircle != circle) {
+            Drawable mark = null;
+            if (XIAOMI_SONY_LIV.equals(pkg)) {
+                mark = icon(pm);
+            } else {
+                try {
+                    android.content.res.Resources res = pm.getResourcesForApplication(info.applicationInfo);
+                    int id = res.getIdentifier("ic_sony_logo", "mipmap", pkg);
+                    if (id != 0) mark = res.getDrawableForDensity(id, android.util.DisplayMetrics.DENSITY_XXXHIGH, null);
+                } catch (PackageManager.NameNotFoundException | android.content.res.Resources.NotFoundException ignored) { }
+            }
+            if (!(mark instanceof BitmapDrawable bitmap)) return null;
+            Bitmap source = bitmap.getBitmap();
+            // Inscribe the complete square mark in the circle, including its corners.
+            float coverage = circle ? (float) Math.sqrt(.5) : 1f;
+            float scale = coverage * Math.min((float) width / source.getWidth(), (float) height / source.getHeight());
+            float dx = (width - source.getWidth() * scale) / 2f;
+            float dy = (height - source.getHeight() * scale) / 2f;
+            sonyDockArt = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            new Canvas(sonyDockArt).drawBitmap(source, null,
+                    new android.graphics.RectF(dx, dy, width - dx, height - dy), new Paint(Paint.FILTER_BITMAP_FLAG));
+            sonyDockArt.setHasMipMap(true);
+            sonyCircle = circle;
         }
-        return sonyLivDockLogo;
+        return new BitmapDrawable(null, sonyDockArt);
+    }
+
+    private static Bitmap fitDockFace(Bitmap face, int width, int height, float coverage) {
+        Bitmap out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        BitmapShader shader = new BitmapShader(face, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        float scale = coverage * Math.min((float) width / face.getWidth(), (float) height / face.getHeight());
+        Matrix matrix = new Matrix();
+        matrix.setScale(scale, scale);
+        matrix.postTranslate((width - face.getWidth() * scale) / 2, (height - face.getHeight() * scale) / 2);
+        shader.setLocalMatrix(matrix);
+        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        paint.setShader(shader);
+        new Canvas(out).drawRect(0, 0, width, height, paint);
+        out.setHasMipMap(true);
+        return out;
     }
 
     boolean isMediaApp() {
@@ -174,6 +211,12 @@ final class AppEntry {
     /** The Dock tile supplies the mask, so keep the adaptive icon's two layers unmasked. */
     Drawable dockIcon(PackageManager pm, int size) {
         Drawable source = icon(pm);
+        if (source instanceof BitmapDrawable image && image.getBitmap().getWidth() > image.getBitmap().getHeight() * 1.2f) {
+            // Some TV apps supply a wide icon. Keep the entire wordmark inside either compact mask.
+            if (dockArtwork == null || dockArtwork.getWidth() != size)
+                dockArtwork = fitDockFace(image.getBitmap(), size, size, .84f);
+            return new BitmapDrawable(null, dockArtwork);
+        }
         if (!(source instanceof AdaptiveIconDrawable)) return source;
         if (dockArtwork == null || dockArtwork.getWidth() != size) {
             AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) source;

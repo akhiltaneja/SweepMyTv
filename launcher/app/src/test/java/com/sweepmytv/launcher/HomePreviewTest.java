@@ -57,6 +57,8 @@ public class HomePreviewTest {
             0xFFEA1015, 0xFF21174B, 0xFFFF762B, 0xFFFA2255, 0xFF2C5E69, 0xFF595C65, 0xFF375462, 0xFF9638D8};
 
     @Before public void installFixtureApps() throws Exception {
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
         // There is no physical Bluetooth adapter in the local UI-rendering test environment.
         ShadowBluetoothAdapter.setIsBluetoothSupported(false);
         Application app = RuntimeEnvironment.getApplication();
@@ -92,33 +94,110 @@ public class HomePreviewTest {
         }
     }
 
-    @Test public void everyTopTitleShelfWrapsBothWaysAndKeepsItsExistingCards() throws Exception {
+    @Test public void shortContinueShelfContainsOnlyResumableTitlesBeforeTrending() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("home", 0).edit().putBoolean("for_you", true).commit();
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        List<Trending.Pick> resumeCards = loopPicks(activity, RecentStore.TAB).subList(0, 2);
+        for (Trending.Pick p : resumeCards) {
+            p.kind = "watchnext";
+            p.progress = .35f;
+            p.intentUri = "netflix://resume/episode";
+        }
+        List<Trending.Pick> trendingCards = loopPicks(activity, Trending.TRENDING);
+        setPicks(activity, "recentPicks", resumeCards);
+        setPicks(activity, "trendPicks", trendingCards);
+        setPicks(activity, "recommendationCatalog", trendingCards);
+        call(activity, "buildPicksRow", new Class[]{int.class}, 0);
+        call(activity, "focusPicks", new Class[]{int.class}, 0);
+        List<Trending.Pick> row = (List<Trending.Pick>) field(activity, "rowPicks");
+        assertEquals(5, row.size());
+        assertEquals(resumeCards, row.subList(0, 2));
+        assertSame(resumeCards.get(0), call(activity, "continueCard", new Class[]{}));
+        key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        assertSame(resumeCards.get(1), call(activity, "continueCard", new Class[]{}));
+        key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        assertNull(call(activity, "continueCard", new Class[]{}));
+        PicksRow reel = activity.findViewById(R.id.picks);
+        assertNull(reel.anchorItem().findViewWithTag("watch_next_label"));
+        assertFalse(((android.widget.TextView) activity.findViewById(R.id.pick_caption_meta)).getText().toString().contains("Watch Next"));
+        assertEquals(-1f, row.get(2).progress, 0);
+        assertEquals("netflix://resume/episode", resumeCards.get(0).intentUri);
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void topTitleReelSlidesAcrossAllThreeTabsAndWrapsBothWays() throws Exception {
         RuntimeEnvironment.getApplication().getSharedPreferences("home",0).edit().putBoolean("for_you",true).commit();
-        var controller=Robolectric.buildActivity(HomeActivity.class).setup();
-        HomeActivity activity=controller.get();drain(activity);
-        List<Trending.Pick> picks=loopPicks(activity,Trending.TRENDING);
-        for(String name:List.of("recentPicks","trendPicks","indiaPicks")) {
-            Field data=HomeActivity.class.getDeclaredField(name);data.setAccessible(true);data.set(activity,new java.util.ArrayList<>(picks));
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        setPicks(activity, "recentPicks", loopPicks(activity, RecentStore.TAB));
+        setPicks(activity, "trendPicks", loopPicks(activity, Trending.TRENDING));
+        setPicks(activity, "indiaPicks", loopPicks(activity, Trending.INDIA));
+        call(activity, "buildPicksRow", new Class[]{int.class}, 0);
+        call(activity, "focusPicks", new Class[]{int.class}, 0);
+        PicksRow reel = activity.findViewById(R.id.picks);
+        assertEquals("Recently Released", ((android.widget.TextView) activity.findViewById(R.id.tab_india)).getText().toString());
+        View first = reel.getChildAt(0);
+        List<Trending.Pick> cards = (List<Trending.Pick>) field(activity, "rowPicks");
+        for (int i = 1; i <= 9; i++) {
+            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            int expected = i % 9;
+            assertEquals(expected, reel.anchor());
+            assertEquals(expected / 3, field(activity, "tabIdx"));
+            assertEquals(cards.get(expected).title, ((android.widget.TextView) activity.findViewById(R.id.pick_caption_title)).getText().toString());
+            assertSame(first, reel.getChildAt(0));
         }
-        for(int tab=0;tab<3;tab++) {
-            call(activity,"focusTabs",new Class[]{int.class},tab);
-            call(activity,"buildPicksRow",new Class[]{int.class},0);
-            call(activity,"focusPicks",new Class[]{int.class},2);
-            PicksRow row=(PicksRow)field(activity,"picksRow");View first=row.getChildAt(0);
-            List<Trending.Pick> shown=(List<Trending.Pick>)field(activity,"rowPicks");
-            key(activity,KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertEquals(0,row.anchor());assertSame(first,row.getChildAt(0));assertEquals(PicksRow.viewCount(3,960,PicksRow.SMALL_W,PicksRow.GAP),row.getChildCount());
-            assertEquals(shown.get(0).title,((android.widget.TextView)activity.findViewById(R.id.pick_caption_title)).getText().toString());
-            key(activity,KeyEvent.KEYCODE_DPAD_LEFT);assertEquals(2,row.anchor());
-            assertEquals(shown.get(2).title,((android.widget.TextView)activity.findViewById(R.id.pick_caption_title)).getText().toString());
-            long now=android.os.SystemClock.uptimeMillis();
-            activity.dispatchKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT,3));
-            assertEquals("Holding Right also crosses the boundary",0,row.anchor());
-            key(activity,KeyEvent.KEYCODE_DPAD_RIGHT);assertEquals(1,row.anchor());
-            key(activity,KeyEvent.KEYCODE_DPAD_UP);assertEquals(1,field(activity,"zone"));
-            key(activity,KeyEvent.KEYCODE_DPAD_DOWN);assertEquals(1,row.anchor());
-            key(activity,KeyEvent.KEYCODE_DPAD_DOWN);assertEquals(3,field(activity,"zone"));
+        key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+        assertEquals(8, reel.anchor());
+        assertEquals(2, field(activity, "tabIdx"));
+        key(activity, KeyEvent.KEYCODE_DPAD_UP);
+        key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+        assertEquals(3, reel.anchor());
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals(3, reel.anchor());
+        setPicks(activity, "recentPicks", List.of());
+        call(activity, "refreshDiscoveryShelf", new Class[]{});
+        assertSame(cards.get(3), ((List<?>) field(activity, "rowPicks")).get(reel.anchor()));
+        assertEquals(1, field(activity, "tabIdx"));
+        controller.pause().stop().destroy();
+    }
+
+    private static void setPicks(HomeActivity activity, String fieldName, List<Trending.Pick> picks) throws Exception {
+        Field field = HomeActivity.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        field.set(activity, new java.util.ArrayList<>(picks));
+    }
+
+    @Test public void contentSettingsApplyTheImdbMinimumToDiscoveryAndAppRecommendations() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        List<Trending.Pick> rated = loopPicks(activity, Trending.TRENDING);
+        float[] scores = {4.7f, 6f, 8.3f};
+        for (int i = 0; i < rated.size(); i++) {
+            Trending.Pick pick = rated.get(i);
+            pick.sweep = true;
+            pick.externalId = "tt700000" + i;
+            pick.ratingSource = "IMDb";
+            pick.rating = scores[i];
         }
+        call(activity, "onPicks", new Class[]{List.class}, rated);
+        assertEquals(Set.copyOf(rated.subList(1, 3)), Set.copyOf((List<?>) field(activity, "trendPicks")));
+        call(activity, "openContentSettings", new Class[]{});
+        selectSetting(activity, "Minimum IMDb rating");
+        assertEquals(List.of("Any rating", "5+", "6+", "7+", "8+", "9+", "10+"), menuLabels(activity));
+        selectSetting(activity, "8+");
+        assertEquals(List.of(rated.get(2)), field(activity, "trendPicks"));
+        drain(activity);
+        String providerKey = Recommendations.appKey(rated.get(2).pkg);
+        List<Channels.Channel> rows = (List<Channels.Channel>) field(activity, "chanRows");
+        Channels.Channel row = rows.stream().filter(channel -> providerKey.equals(channel.key)).findFirst().orElseThrow();
+        assertEquals(List.of(8.3f), row.items.stream().map(pick -> pick.rating).toList());
+        selectSetting(activity, "Any rating");
+        assertEquals(Set.copyOf(rated), Set.copyOf((List<?>) field(activity, "trendPicks")));
         controller.pause().stop().destroy();
     }
 
@@ -177,6 +256,7 @@ public class HomePreviewTest {
         for(int i=0;i<3;i++) {
             Trending.Pick p=new Trending.Pick();p.id=800+i;p.kind="tv";p.title="Loop title "+i;
             p.pkg=PACKAGES[1];p.service="Netflix";p.tab=tab;
+            p.releaseDate = java.time.LocalDate.now().minusDays(180).toString();
             p.image=new File(activity.getExternalFilesDir(null),"tiles/"+PACKAGES[1]+".jpg");picks.add(p);
         }
         return picks;
@@ -323,7 +403,9 @@ public class HomePreviewTest {
         HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
         drain(activity);
         call(activity, "openSweepSettings", new Class[]{int.class}, 3);
-        enterCategory(activity, 3);
+        call(activity, "openSettingsPage", new Class[]{int.class}, 3);
+        call(activity, "focusSettingsSidebar", new Class[]{});
+        key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
 
         List<View> rows = (List<View>) field(activity, "menuItems");
         List<String> labels = menuLabels(activity);
@@ -347,6 +429,16 @@ public class HomePreviewTest {
         key(activity, KeyEvent.KEYCODE_BACK);
         assertEquals("Screen saver", field(activity, "settingsHeading"));
         assertEquals(1, field(activity, "menuIdx"));
+
+        selectSetting(activity, "Default Android TV Backdrop");
+        Shadows.shadowOf(app).denyPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS);
+        selectSetting(activity, "Aerial Views");
+        var help = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(help);
+        assertEquals("Choose a screen saver", Shadows.shadowOf(help).getTitle());
+        assertTrue(Shadows.shadowOf(help).getMessage().toString().contains("settings/#screen-saver"));
+        assertEquals(backdrop, ScreenSavers.active(activity));
+        help.dismiss();
     }
 
     @Test public void homeDrawerShowsDockAndGridAppsAndBackClosesIt() throws Exception {
@@ -455,7 +547,98 @@ public class HomePreviewTest {
 
     private static void drain(HomeActivity activity) throws Exception {
         settle();((ExecutorService)field(activity,"background")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
+        ((ExecutorService)field(activity,"continueWorker")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
         ((ExecutorService)field(activity,"channelWorker")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
+    }
+
+    @Test public void contentLanguagesImmediatelyFilterBothContinueSourcesAndRestoreAllLanguages() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+        Trending.Pick english = new Trending.Pick();
+        english.id = 1;
+        english.title = "Modern Family";
+        english.kind = "watchnext";
+        english.tab = RecentStore.TAB;
+        english.pkg = PACKAGES[1];
+        english.lang = "en";
+        english.at = 300;
+        english.intentUri = "netflix://resume/episode";
+        english.progress = .35f;
+        Trending.Pick hindi = new Trending.Pick();
+        hindi.id = 2;
+        hindi.title = "A Hindi series";
+        hindi.kind = "recent";
+        hindi.tab = RecentStore.TAB;
+        hindi.pkg = english.pkg;
+        hindi.lang = "hi";
+        hindi.at = 200;
+        Trending.Pick unknown = new Trending.Pick();
+        unknown.id = 3;
+        unknown.title = "Unknown language";
+        unknown.kind = "watchnext";
+        unknown.tab = RecentStore.TAB;
+        unknown.pkg = PACKAGES[0];
+        unknown.at = 100;
+
+        ((List<Trending.Pick>) field(activity, "watchNextPicks")).addAll(List.of(english, unknown));
+        call(activity, "updateContinueSources", new Class[]{List.class}, List.of(hindi));
+        android.content.SharedPreferences preferences = activity.getSharedPreferences("trending", 0);
+        preferences.edit().putString("languages", "hi").commit();
+        call(activity, "contentLanguagesChanged", new Class[]{});
+        assertEquals(List.of(hindi), field(activity, "recentPicks"));
+        assertEquals(List.of(hindi), field(activity, "rowPicks"));
+
+        preferences.edit().remove("languages").commit();
+        call(activity, "contentLanguagesChanged", new Class[]{});
+        assertEquals(List.of(english, unknown), field(activity, "recentPicks"));
+        assertEquals(.35f, english.progress, 0f);
+        assertEquals("netflix://resume/episode", english.intentUri);
+    }
+
+    @Test public void appSectionsUpdatesWhenPublishedCardsMatchTheCatalogLanguage() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        assertTrue(Keys.write(app, "region.txt", "IN"));
+        app.getSharedPreferences("trending", 0).edit().putString("languages", "hi").commit();
+        File catalog = new File(app.getExternalFilesDir(null), "trending/sweep/IN.json");
+        assertTrue(catalog.getParentFile().mkdirs() || catalog.getParentFile().isDirectory());
+        java.nio.file.Files.write(catalog.toPath(), """
+                {"version":1,"region":"IN","titles":[
+                  {"id":"tt785","kind":"tv","title":"Hindi premiere","provider":"jiohotstar","language":"hi"}
+                ]}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+
+        Channels.Channel hotstar = new Channels.Channel();
+        hotstar.key = PACKAGES[4] + "|Top Picks For You";
+        hotstar.title = "JioHotstar · Top Picks For You";
+        hotstar.shown = true;
+        Trending.Pick pick = new Trending.Pick();
+        pick.id = 7;
+        pick.title = "Hindi premiere";
+        pick.pkg = PACKAGES[4];
+        pick.kind = "channel";
+        pick.mediaKind = "tv";
+        pick.tab = hotstar.key;
+        pick.intentUri = "hotstar://resume/7";
+        hotstar.items.add(pick);
+
+        Field editList = HomeActivity.class.getDeclaredField("editList");
+        editList.setAccessible(true);
+        editList.set(activity, new java.util.ArrayList<>(List.of(hotstar)));
+        call(activity, "fillChannelsMenu", new Class[]{});
+        call(activity, "showMenu", new Class[]{int.class}, 670);
+        View row = ((List<View>) field(activity, "menuItems")).get(0);
+        android.widget.TextView status = row.findViewById(R.id.input_status);
+        assertEquals("No verified matches", status.getText().toString());
+
+        call(activity, "showChannels", new Class[]{List.class}, List.of(hotstar));
+        drain(activity);
+        assertEquals("Shown", status.getText().toString());
+        List<Channels.Channel> shown = (List<Channels.Channel>) field(activity, "chanRows");
+        Channels.Channel actual = shown.stream().filter(section -> hotstar.key.equals(section.key)).findFirst().orElseThrow();
+        assertEquals(List.of(pick), actual.items);
+        assertEquals("hotstar://resume/7", actual.items.get(0).intentUri);
     }
 
     @Test public void continueChoicesFilterBothSourcesWithoutLosingResumeLinks() throws Exception {
@@ -535,14 +718,27 @@ public class HomePreviewTest {
             ((Set<String>) field(helper, "stockPackages")).add(alternate.getPackageName());
             call(activity, "openQuickSettings", new Class[]{int.class}, 3);
             List<String> labels = menuLabels(activity);
+            assertTrue(labels.contains("Finish setup"));
             assertEquals("Home app", labels.get(labels.size() - 1));
-            assertEquals("Sweep TV", menuValue(activity, labels.size() - 1));
+            assertEquals(LABELS[12], menuValue(activity, labels.size() - 1));
             selectSetting(activity, "Home app");
             int active = menuLabels(activity).indexOf("Sweep TV");
             assertEquals(active, field(activity, "menuIdx"));
             assertEquals("Home button helper", menuValue(activity, active));
             assertEquals("Android default", menuValue(activity, menuLabels(activity).indexOf(LABELS[12])));
             assertTrue(((List<View>) field(activity, "menuItems")).get(active).isSelected());
+
+            android.app.role.RoleManager roles = activity.getSystemService(android.app.role.RoleManager.class);
+            org.robolectric.shadows.ShadowRoleManager shadow = org.robolectric.shadow.api.Shadow.extract(roles);
+            shadow.addAvailableRole(android.app.role.RoleManager.ROLE_HOME);
+            shadow.addHeldRole(android.app.role.RoleManager.ROLE_HOME);
+            try {
+                call(activity, "openHomeSetup", new Class[]{});
+                assertEquals("Android default", menuValue(activity, menuLabels(activity).indexOf(LABELS[12])));
+                assertEquals("Home button helper", menuValue(activity, menuLabels(activity).indexOf("Sweep TV")));
+            } finally {
+                shadow.removeHeldRole(android.app.role.RoleManager.ROLE_HOME);
+            }
         } finally {
             running.set(null, previous);
         }
@@ -641,65 +837,70 @@ public class HomePreviewTest {
         assertEquals(Color.BLUE,android.graphics.BitmapFactory.decodeFile(original.get(0).image.getPath()).getPixel(100,100));
         app.getSharedPreferences("home",0).edit().putBoolean(ContinueOptions.ARTWORK,false).commit();
         List<Trending.Pick> again=WatchNext.load(app);assertEquals(Color.RED,android.graphics.BitmapFactory.decodeFile(again.get(0).image.getPath()).getPixel(100,100));
+
+        File catalogPoster = new File(app.getExternalFilesDir(null), "cached-continue-portrait.png");
+        Bitmap portrait = Bitmap.createBitmap(200, 300, Bitmap.Config.ARGB_8888);
+        try (FileOutputStream out = new FileOutputStream(catalogPoster)) {
+            assertTrue(portrait.compress(Bitmap.CompressFormat.PNG, 100, out));
+        } finally {
+            portrait.recycle();
+        }
+        Trending.Pick catalog = new Trending.Pick();
+        catalog.poster = catalogPoster;
+        WatchNext.load(app, pick -> catalog);
+        List<Trending.Pick> restored = AppleResumeCache.restoreHome(app, System.currentTimeMillis());
+        assertEquals(catalogPoster, restored.get(0).poster);
+        assertEquals(again.get(0).image, restored.get(0).image);
+        assertEquals(.25f, restored.get(0).progress, 0);
     }
 
-    @Test public void homeShelfCyclesAndKeepsAnActivelySelectedContinueCard() throws Exception {
-        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+    @Test public void idleReelAdvancesAcrossTabsAndResumesAfterRemoteInput() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
         drain(activity);
         activity.getSharedPreferences("home", 0).edit().putBoolean("show_trending_tab", true)
                 .putBoolean("show_recently_released_tab", true).apply();
-        Trending.Pick resume = new Trending.Pick();
-        resume.id = 81;
-        resume.kind = "watchnext";
-        resume.tab = RecentStore.TAB;
-        resume.pkg = PACKAGES[0];
-        resume.title = "Resume title";
-        Trending.Pick next = new Trending.Pick();
-        next.id = 82;
-        next.kind = "watchnext";
-        next.tab = RecentStore.TAB;
-        next.pkg = PACKAGES[1];
-        next.title = "Another resume";
-        Trending.Pick discovery = new Trending.Pick();
-        discovery.title = "Discovery";
-        for (String fieldName : List.of("recentPicks", "watchNextPicks", "trendPicks", "indiaPicks")) {
-            Field list = HomeActivity.class.getDeclaredField(fieldName);
-            list.setAccessible(true);
-            list.set(activity, fieldName.equals("watchNextPicks") || fieldName.equals("recentPicks")
-                    ? List.of(resume, next) : List.of(discovery));
-        }
+        List<Trending.Pick> resumes = loopPicks(activity, RecentStore.TAB).subList(0, 2);
+        for (Trending.Pick resume : resumes) resume.kind = "watchnext";
+        setPicks(activity, "recentPicks", resumes);
+        setPicks(activity, "watchNextPicks", resumes);
+        setPicks(activity, "trendPicks", loopPicks(activity, Trending.TRENDING).subList(0, 1));
+        setPicks(activity, "indiaPicks", loopPicks(activity, Trending.INDIA).subList(0, 1));
         call(activity, "buildPicksRow", new Class[]{int.class}, 0);
-        assertEquals(0, field(activity, "tabIdx"));
-        call(activity, "advanceHomeShelf", new Class[]{});
-        assertEquals(1, field(activity, "tabIdx"));
-        call(activity, "advanceHomeShelf", new Class[]{});
-        assertEquals(2, field(activity, "tabIdx"));
-        call(activity, "advanceHomeShelf", new Class[]{});
-        assertEquals(0, field(activity, "tabIdx"));
-        call(activity, "advanceHomeShelf", new Class[]{});
-        assertEquals(1, field(activity, "tabIdx"));
+        PicksRow reel = activity.findViewById(R.id.picks);
+        for (int i = 1; i <= 4; i++) {
+            call(activity, "advanceHomeShelf", new Class[]{});
+            assertEquals(i % 4, reel.anchor());
+            assertEquals(Math.max(0, i % 4 - 1), field(activity, "tabIdx"));
+        }
 
         key(activity, KeyEvent.KEYCODE_DPAD_UP);
-        key(activity, KeyEvent.KEYCODE_DPAD_UP);
-        key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
-        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
         call(activity, "advanceHomeShelf", new Class[]{});
-        assertEquals(0, field(activity, "tabIdx"));
+        assertEquals(0, reel.anchor());
         assertEquals(2, field(activity, "zone"));
         call(activity, "onNewIntent", new Class[]{Intent.class}, new Intent(Intent.ACTION_MAIN));
         assertEquals(2, field(activity, "zone"));
+        call(activity, "removeFromContinue", new Class[]{Trending.Pick.class}, resumes.get(0));
+        assertSame(resumes.get(1), ((List<?>) field(activity, "rowPicks")).get(reel.anchor()));
+        Field lastKey = HomeActivity.class.getDeclaredField("lastKeyAt");
+        lastKey.setAccessible(true);
+        lastKey.setLong(activity, android.os.SystemClock.uptimeMillis() - 20_000L);
+        call(activity, "advanceHomeShelf", new Class[]{});
+        assertEquals(1, field(activity, "tabIdx"));
+        assertEquals(2, field(activity, "zone"));
+        assertSame(reel.anchorCard(), field(activity, "focusedView"));
 
-        call(activity, "openContinueMenu", new Class[]{});
-        call(activity, "advanceHomeShelf", new Class[]{});
-        key(activity, KeyEvent.KEYCODE_DPAD_CENTER);
-        assertEquals(0, field(activity, "tabIdx"));
-        assertSame(next, ((List<?>) field(activity, "rowPicks")).get(0));
-        call(activity, "advanceHomeShelf", new Class[]{});
-        assertEquals(0, field(activity, "tabIdx"));
-        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
-        activity.getSharedPreferences("home", 0).edit().putBoolean("show_trending_tab", false).apply();
         call(activity, "advanceHomeShelf", new Class[]{});
         assertEquals(2, field(activity, "tabIdx"));
+        call(activity, "advanceHomeShelf", new Class[]{});
+        assertEquals(0, reel.anchor());
+
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        activity.getSharedPreferences("home", 0).edit().putBoolean("show_trending_tab", false).apply();
+        lastKey.setLong(activity, android.os.SystemClock.uptimeMillis() - 20_000L);
+        call(activity, "advanceHomeShelf", new Class[]{});
+        assertEquals(2, field(activity, "tabIdx"));
+        controller.pause().stop().destroy();
     }
 
     @Test public void titleCardsOverlayOnlyAvailableImdbRatings() throws Exception {
@@ -738,32 +939,67 @@ public class HomePreviewTest {
         assertNull(unrated.findViewWithTag("imdb-rating"));
     }
 
-    @Test public void portraitOnlyContinueArtworkStaysIntactWhenTheCardExpands() throws Exception {
+    @Test public void continueArtworkStaysPortraitWhenFocusMoves() throws Exception {
         HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();drain(activity);
         File portrait=new File(activity.getCacheDir(),"portrait-only.png");Bitmap b=Bitmap.createBitmap(400,600,Bitmap.Config.ARGB_8888);b.eraseColor(Color.BLUE);try(FileOutputStream out=new FileOutputStream(portrait)){b.compress(Bitmap.CompressFormat.PNG,100,out);}b.recycle();
         Trending.Pick p=new Trending.Pick();p.pkg=PACKAGES[0];p.title="Portrait-only title";p.kind="watchnext";p.meta="Series";p.poster=portrait;
-        View item=(View)call(activity,"pickView",new Class[]{Trending.Pick.class},p);((List<Trending.Pick>)field(activity,"rowPicks")).clear();((List<Trending.Pick>)field(activity,"rowPicks")).add(p);
-        PicksRow row=(PicksRow)field(activity,"picksRow");row.setItems(java.util.Collections.singletonList(item),0);call(activity,"updatePickImages",new Class[]{int.class,boolean.class},0,false);settle();
-        android.widget.ImageView poster=item.findViewWithTag("poster");assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER,poster.getScaleType());assertEquals(1f,poster.getAlpha(),0f);
+        Trending.Pick next = new Trending.Pick();
+        next.pkg = PACKAGES[1]; next.title = "Next"; next.kind = "recent"; next.poster = portrait;
+        View item = (View)call(activity,"pickView",new Class[]{Trending.Pick.class},p);
+        View other = (View)call(activity,"pickView",new Class[]{Trending.Pick.class},next);
+        List<Trending.Pick> picks = (List<Trending.Pick>)field(activity,"rowPicks");
+        picks.clear(); picks.add(p); picks.add(next);
+        PicksRow row = (PicksRow)field(activity,"picksRow");
+        row.setItems(java.util.Arrays.asList(item,other),0);
+        for (int anchor : new int[]{0,1}) {
+            row.setAnchor(anchor,false);
+            settle();
+            layout(activity.findViewById(R.id.root));
+            assertSame(anchor == 0 ? item : other, row.anchorItem());
+            for (View card : java.util.Arrays.asList(item,other)) {
+                android.widget.ImageView poster = card.findViewWithTag("poster");
+                assertEquals(android.widget.ImageView.ScaleType.CENTER_CROP,poster.getScaleType());
+                assertEquals(1f,poster.getAlpha(),0f);
+                assertEquals(portrait,card.getTag(R.id.ambient_artwork));
+                assertEquals(card.getHeight() * 2 / 3, card.getWidth());
+                assertEquals(View.GONE, card.findViewWithTag("catalog_placeholder").getVisibility());
+            }
+        }
     }
 
-    @Test public void continueAndDiscoveryCardsRejectLandscapeFilesLabelledAsPosters() throws Exception {
-        HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();drain(activity);File wide=new File(activity.getCacheDir(),"wrong-poster-role.png");Bitmap b=Bitmap.createBitmap(1280,720,Bitmap.Config.ARGB_8888);b.eraseColor(Color.BLUE);try(FileOutputStream out=new FileOutputStream(wide)){b.compress(Bitmap.CompressFormat.PNG,100,out);}b.recycle();
-        Trending.Pick p=new Trending.Pick();p.pkg=PACKAGES[0];p.title="Landscape source";p.kind="watchnext";p.meta="Series";p.image=wide;p.poster=wide;
-        Trending.Pick next=new Trending.Pick();next.pkg=PACKAGES[1];next.title="Next title";next.kind="watchnext";next.meta="Series";next.image=wide;
-        View item=(View)call(activity,"pickView",new Class[]{Trending.Pick.class},p),second=(View)call(activity,"pickView",new Class[]{Trending.Pick.class},next);
-        List<Trending.Pick> picks=(List<Trending.Pick>)field(activity,"rowPicks");picks.clear();picks.add(p);picks.add(next);((PicksRow)field(activity,"picksRow")).setItems(java.util.Arrays.asList(item,second),1);call(activity,"updatePickImages",new Class[]{int.class,boolean.class},1,false);settle();
-        assertEquals(0f,item.findViewWithTag("poster").getAlpha(),0f);
-        assertEquals(View.INVISIBLE,item.findViewWithTag("backdrop").getVisibility());
-        assertEquals(View.VISIBLE,item.findViewWithTag("continue_title").getVisibility());
-        assertNull(item.getTag(R.id.ambient_artwork));
-        call(activity,"updatePickImages",new Class[]{int.class,boolean.class},0,false);
-        settle();
-        assertEquals(View.GONE,item.findViewWithTag("continue_title").getVisibility());
-        assertEquals(View.VISIBLE,item.findViewWithTag("backdrop").getVisibility());
-        assertEquals(wide,item.getTag(R.id.ambient_artwork));
-        assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER,((android.widget.ImageView)item.findViewWithTag("backdrop")).getScaleType());
-        for(String tab:new String[]{Recommendations.KEY,Recommendations.NEW_KEY}){p.tab=tab;ViewGroup card=(ViewGroup)call(activity,"channelCard",new Class[]{Trending.Pick.class},p);assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER,((android.widget.ImageView)card.getChildAt(0)).getScaleType());}
+    @Test public void titleRowsAndDetailsRejectLandscapeOnlyArtwork() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+        File banner = new File(activity.getCacheDir(), "wide.png");
+        Bitmap bitmap = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888);
+        try (FileOutputStream out = new FileOutputStream(banner)) {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+        } finally { bitmap.recycle(); }
+
+        Trending.Pick title = new Trending.Pick();
+        title.title = "Landscape-only title";
+        title.kind = "watchnext";
+        title.pkg = PACKAGES[1];
+        title.tab = title.pkg + "|Recommendations";
+        title.image = banner;
+        title.poster = banner;
+        title.resumeBanner = banner;
+        title.progress = .4f;
+        title.intentUri = "fixture://episode";
+
+        for (String entry : List.of("pickView", "channelCard")) {
+            View card = (View) call(activity, entry, new Class[]{Trending.Pick.class}, title);
+            assertNull(card.getTag(R.id.ambient_artwork));
+            assertEquals(View.VISIBLE, card.findViewWithTag("catalog_placeholder").getVisibility());
+        }
+        Channels.Channel row = new Channels.Channel();
+        row.key = title.tab;
+        assertEquals(140, call(activity, "cardW", new Class[]{Channels.Channel.class}, row));
+        assertEquals(322, call(activity, "channelHeight", new Class[]{Channels.Channel.class}, row));
+        TitleDetailsDialog details = new TitleDetailsDialog(activity, title, null, (CardArtwork) field(activity, "cardArtwork"));
+        assertNull(((View) field(details, "artwork")).getTag(R.id.img_state));
+        assertEquals(.4f, title.progress, 0f);
+        assertEquals("fixture://episode", title.intentUri);
     }
 
     @Test public void mixedRowsShowProviderBadgesAndAppRowsRelyOnTheirHeader() throws Exception {
@@ -904,34 +1140,32 @@ public class HomePreviewTest {
                 "https://www.primevideo.com/detail/Example/B012345678").getDataString());
     }
 
-    @Test public void discoveryLandscapeCardsUseTitleCoversOrAnIntactPosterNeverTheRawScene() throws Exception {
-        HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();drain(activity);File scene=new File(activity.getCacheDir(),"scene.png"),posterFile=new File(activity.getCacheDir(),"title-poster.png"),coverFile=new File(activity.getCacheDir(),"title-cover.png");
-        for(Object[] spec:new Object[][]{{scene,1280,720},{posterFile,800,1200},{coverFile,1920,1080}}){Bitmap image=Bitmap.createBitmap((Integer)spec[1],(Integer)spec[2],Bitmap.Config.ARGB_8888);try(FileOutputStream out=new FileOutputStream((File)spec[0])){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
-        for(String tab:new String[]{Trending.TRENDING,Trending.INDIA}){
-            Trending.Pick p=new Trending.Pick();p.id=100;p.kind="movie";p.tab=tab;p.pkg=PACKAGES[0];p.title="Title";p.image=scene;p.poster=posterFile;p.intentUri="fixture://resume";p.progress=.4f;
-            ((android.util.LruCache)field(activity,"titleCovers")).evictAll();List<Trending.Pick> picks=(List<Trending.Pick>)field(activity,"rowPicks");picks.clear();picks.add(p);View item=(View)call(activity,"pickView",new Class[]{Trending.Pick.class},p);((PicksRow)field(activity,"picksRow")).setItems(java.util.Collections.singletonList(item),0);
-            call(activity,"updatePickImages",new Class[]{int.class,boolean.class},0,false);settle();android.widget.ImageView poster=item.findViewWithTag("poster"),back=item.findViewWithTag("backdrop");assertEquals(1f,poster.getAlpha(),0);assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER,poster.getScaleType());assertNull(back.getTag(R.id.img_state));
-            ((android.util.LruCache)field(activity,"titleCovers")).put(TitleCovers.key(p),new TitleCovers.Result(coverFile,true));call(activity,"updatePickImages",new Class[]{int.class,boolean.class},0,false);settle();assertEquals(0f,poster.getAlpha(),0);assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER,back.getScaleType());assertTrue(back.getTag(R.id.img_state).toString().contains(coverFile.getAbsolutePath()));assertFalse(back.getTag(R.id.img_state).toString().contains(scene.getAbsolutePath()));assertEquals("fixture://resume",p.intentUri);assertEquals(.4f,p.progress,0);
-
-            p.id = -100;
-            p.sweep = true;
-            PicksRow row = (PicksRow) field(activity, "picksRow");
-            View managed = (View) call(activity, "pickView", new Class[]{Trending.Pick.class}, p);
-            row.setItems(List.of(managed), 0);
-            call(activity, "updatePickImages", new Class[]{int.class, boolean.class}, 0, false);
+    @Test public void managedDiscoveryUsesThePortraitWhenOnlyItsRawBackdropIsAvailable() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+        File posterFile = new File(activity.getCacheDir(), "title-poster.png");
+        Bitmap bitmap = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888);
+        try (FileOutputStream out = new FileOutputStream(posterFile)) {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+        } finally { bitmap.recycle(); }
+        for (String tab : List.of(Trending.TRENDING, Trending.INDIA)) {
+            Trending.Pick pick = new Trending.Pick();
+            pick.id = -100;
+            pick.sweep = true;
+            pick.kind = "movie";
+            pick.tab = tab;
+            pick.pkg = PACKAGES[0];
+            pick.title = "Managed title";
+            pick.poster = posterFile;
+            pick.image = new File(activity.getExternalFilesDir(null), "tiles/" + PACKAGES[0] + ".jpg");
+            setPicks(activity, "rowPicks", List.of(pick));
+            View item = (View) call(activity, "pickView", new Class[]{Trending.Pick.class}, pick);
+            ((PicksRow) field(activity, "picksRow")).setItems(List.of(item), 0);
             settle();
-            android.widget.ImageView managedPoster = managed.findViewWithTag("poster");
-            assertEquals(1f, managedPoster.getAlpha(), 0f);
-            assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER, managedPoster.getScaleType());
-            assertNull(managed.findViewWithTag("backdrop").getTag(R.id.img_state));
-            assertEquals(posterFile, managed.getTag(R.id.ambient_artwork));
-
-            p.poster = null;
-            View fallback = (View) call(activity, "pickView", new Class[]{Trending.Pick.class}, p);
-            row.setItems(List.of(fallback), 0);
-            call(activity, "updatePickImages", new Class[]{int.class, boolean.class}, 0, false);
-            settle();
-            assertEquals(scene, fallback.getTag(R.id.ambient_artwork));
+            android.widget.ImageView poster = item.findViewWithTag("poster");
+            assertEquals(1f, poster.getAlpha(), 0);
+            assertEquals(posterFile, item.getTag(R.id.ambient_artwork));
+            assertNull(item.findViewWithTag("backdrop"));
         }
     }
 
@@ -1019,6 +1253,7 @@ public class HomePreviewTest {
         Field formula=HomeActivity.class.getDeclaredField("formulaState");formula.setAccessible(true);formula.set(activity,FormulaOneTest.fixture(FormulaOneTest.NOW));
         File art=new File(activity.getExternalFilesDir(null),"tiles/"+PACKAGES[0]+".jpg");
         Trending.Pick film=RecommendationsTest.pick(1,PACKAGES[0],art);film.service="Apple TV";
+        film.releaseDate=java.time.LocalDate.now().minusDays(400).toString();
         File poster=new File(activity.getCacheDir(),"portrait-fixture.png");Bitmap portrait=Bitmap.createBitmap(300,450,Bitmap.Config.ARGB_8888);portrait.eraseColor(Color.BLUE);
         try(FileOutputStream out=new FileOutputStream(poster)){assertTrue(portrait.compress(Bitmap.CompressFormat.PNG,100,out));}portrait.recycle();film.poster=poster;film.lang="en";
         Trending.Pick fresh=RecommendationsTest.pick(2,PACKAGES[1],art);fresh.service="Netflix";fresh.poster=poster;fresh.lang="en";
@@ -1275,60 +1510,6 @@ public class HomePreviewTest {
         assertFalse(homeRows.stream().anyMatch(row -> "watchnext".equals(row.key)));
     }
 
-    @Test public void firstLaunchSkipsPermissionsAndFinishSetupCanRequestTvListings() throws Exception {
-        String watchNext = "android.permission.READ_TV_LISTINGS";
-        Shadows.shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
-                android.Manifest.permission.ACCESS_FINE_LOCATION, watchNext);
-        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
-        try {
-            HomeActivity activity = controller.get();
-            drain(activity);
-            var shadow = Shadows.shadowOf(activity);
-            assertNull(shadow.getLastRequestedPermission());
-            call(activity, "openFinishSetup", new Class[]{});
-            selectSetting(activity, "Read TV listings");
-            assertArrayEquals(new String[]{watchNext}, shadow.getLastRequestedPermission().requestedPermissions);
-        } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
-    @Test public void finishSetupLetsUsersOptIntoEachSport() throws Exception {
-        var prefs = HomeOptions.prefs(RuntimeEnvironment.getApplication());
-        prefs.edit().remove(FormulaOne.KEY).remove("scores").apply();
-        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
-        try {
-            HomeActivity activity = controller.get();
-            drain(activity);
-            call(activity, "openSweepSettings", new Class[]{int.class}, 0);
-            settle();
-            enterCategory(activity, 6);
-            settle();
-            selectSetting(activity, "Finish setup");
-            List<String> labels = menuLabels(activity);
-            List<?> rows = (List<?>) field(activity, "menuItems");
-            View formula = (View) rows.get(labels.indexOf("Formula 1"));
-            View cricket = (View) rows.get(labels.indexOf("Cricket"));
-            assertEquals("Formula 1, Off", formula.getContentDescription());
-            assertEquals("Cricket, Off", cricket.getContentDescription());
-
-            selectSetting(activity, "Formula 1");
-            assertTrue(prefs.getBoolean(FormulaOne.KEY, false));
-            assertEquals("Cricket, Off", cricket.getContentDescription());
-            selectSetting(activity, "Cricket");
-            assertTrue(prefs.getBoolean("sport_cricket", false));
-            selectSetting(activity, "Formula 1");
-
-            key(activity, KeyEvent.KEYCODE_BACK);
-            selectSetting(activity, "Finish setup");
-            rows = (List<?>) field(activity, "menuItems");
-            assertEquals("Formula 1, Off", ((View) rows.get(labels.indexOf("Formula 1"))).getContentDescription());
-            assertEquals("Cricket, On", ((View) rows.get(labels.indexOf("Cricket"))).getContentDescription());
-        } finally {
-            controller.pause().stop().destroy();
-        }
-    }
-
     @Test public void contentShowsTvListingsUntilAndroidGrantsIt() throws Exception {
         String permission = "android.permission.READ_TV_LISTINGS";
         var application = Shadows.shadowOf(RuntimeEnvironment.getApplication());
@@ -1358,6 +1539,42 @@ public class HomePreviewTest {
         } finally {
             controller.pause().stop().destroy();
         }
+    }
+
+    @Test public void genericPrimeVideoChannelStaysHiddenWithSavedVisibility() {
+        Application app = RuntimeEnvironment.getApplication();
+        String prime = PACKAGES[3];
+        String generic = prime + "|Prime Video";
+        String featured = prime + "|Featured";
+        app.getSharedPreferences("channels", 0).edit()
+                .putString("shown", generic + "\n" + featured).commit();
+
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(
+                android.media.tv.TvContract.AUTHORITY, new android.content.ContentProvider() {
+                    @Override public boolean onCreate() { return true; }
+                    @Override public android.database.Cursor query(android.net.Uri uri, String[] projection,
+                            String selection, String[] args, String sort) {
+                        android.database.MatrixCursor cursor = new android.database.MatrixCursor(projection);
+                        if (android.media.tv.TvContract.Channels.CONTENT_URI.equals(uri)) {
+                            String preview = android.media.tv.TvContract.Channels.TYPE_PREVIEW;
+                            cursor.addRow(new Object[]{1L, prime, "Prime Video", preview, 1});
+                            cursor.addRow(new Object[]{2L, prime, "Featured", preview, 1});
+                        } else {
+                            cursor.addRow(new Object[]{41L});
+                        }
+                        return cursor;
+                    }
+                    @Override public String getType(android.net.Uri uri) { return null; }
+                    @Override public android.net.Uri insert(android.net.Uri uri, android.content.ContentValues values) { return null; }
+                    @Override public int update(android.net.Uri uri, android.content.ContentValues values,
+                            String selection, String[] args) { return 0; }
+                    @Override public int delete(android.net.Uri uri, String selection, String[] args) { return 0; }
+                });
+
+        List<Channels.Channel> rows = Channels.list(app);
+        assertEquals(1, rows.size());
+        assertEquals(featured, rows.get(0).key);
+        assertTrue(rows.get(0).shown);
     }
 
     @Test public void keylessHomeShowsAppsAndRevealsContentAsItBecomesAvailable() throws Exception {
@@ -1480,6 +1697,52 @@ public class HomePreviewTest {
         } finally {release.countDown();}
     }
 
+    @Test public void delayedDownBurstMovesOneSectionAndFreshPressesStillMoveImmediately() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+        ChannelSnapshot rows = new ChannelSnapshot(List.of(simpleRow(activity, "first", 1, "First"),
+                simpleRow(activity, "second", 2, "Second"), simpleRow(activity, "third", 3, "Third")));
+        call(activity, "buildChannelRows", new Class[]{List.class, java.util.Map.class}, rows.rows, rows.signatures);
+        call(activity, "focusDock", new Class[]{int.class}, 0);
+
+        long now = android.os.SystemClock.uptimeMillis();
+        for (int i = 0; i < 3; i++) {
+            long queued = now - 450 + i * 80;
+            activity.dispatchKeyEvent(new KeyEvent(queued, queued, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 0));
+            activity.dispatchKeyEvent(new KeyEvent(queued, queued + 20, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN, 0));
+        }
+        assertEquals(6, field(activity, "zone"));
+        assertEquals(0, field(activity, "chanIdx"));
+
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals(1, field(activity, "chanIdx"));
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals(2, field(activity, "chanIdx"));
+    }
+
+    @Test public void preparedRowsWaitWhileNavigatingFromDockIntoSections() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+        Channels.Channel first = simpleRow(activity, "first", 1, "First");
+        ChannelSnapshot original = new ChannelSnapshot(List.of(first));
+        call(activity, "buildChannelRows", new Class[]{List.class, java.util.Map.class}, original.rows, original.signatures);
+        call(activity, "focusDock", new Class[]{int.class}, 0);
+        key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+
+        Channels.Channel next = simpleRow(activity, "next", 2, "Next");
+        Field pending = HomeActivity.class.getDeclaredField("pendingChannels");
+        pending.setAccessible(true);
+        pending.set(activity, new ChannelSnapshot(List.of(first, next)));
+        ((Runnable) field(activity, "applyPreparedChannels")).run();
+        assertEquals(List.of(first), field(activity, "chanRows"));
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals(6, field(activity, "zone"));
+        assertEquals(0, field(activity, "chanIdx"));
+        settle();
+        assertEquals(List.of(first, next), field(activity, "chanRows"));
+        assertEquals(0, field(activity, "chanIdx"));
+    }
+
     @Test public void f1ClassificationAndPictureChangesInvalidateOnlyTheirRowSignature() {
         Channels.Channel row=new Channels.Channel();row.key=FormulaOne.KEY;row.title="F1";Trending.Pick pick=new Trending.Pick();pick.id=1;
         FormulaOne.Card card=new FormulaOne.Card();card.key="latest";FormulaOne.Line leader=new FormulaOne.Line("1","Driver","25","Team",0xFFFF0000);card.table.add(leader);pick.extra=card;row.items.add(pick);
@@ -1562,10 +1825,16 @@ public class HomePreviewTest {
         assertEquals("Appearance", field(activity, "settingsHeading"));
         assertEquals(true, field(activity, "settingsSidebar"));
         key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals("Appearance", field(activity, "settingsHeading"));
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        key(activity, KeyEvent.KEYCODE_DPAD_UP);
+        assertEquals("Appearance", field(activity, "settingsHeading"));
+        key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        assertEquals("Dock", field(activity, "settingsHeading"));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
         assertEquals("Dock", field(activity, "settingsHeading"));
         layout(activity.findViewById(R.id.root));
         save(activity.findViewById(R.id.root), "sweep-split-settings.png");
-        key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
         assertEquals(false, field(activity, "settingsSidebar"));
         assertEquals(List.of("Dock size", "Icon shape", "Background", "Theme", "Show All Apps button", "Edit Dock apps"),
                 menuLabels(activity).subList(0, 6));
@@ -1738,37 +2007,39 @@ public class HomePreviewTest {
         return ((android.widget.TextView) row.findViewById(R.id.input_status)).getText().toString();
     }
 
-    private static List<String> menuLabels(HomeActivity activity) throws Exception {
+    static List<String> menuLabels(HomeActivity activity) throws Exception {
         return ((List<?>) field(activity, "menuItems")).stream().map(View.class::cast)
                 .map(row -> ((android.widget.TextView) row.findViewById(R.id.input_label)).getText().toString())
                 .collect(java.util.stream.Collectors.toList());
     }
 
     @Test public void recommendationEngineDefaultsToSweepAndPreservesTheSavedKey() throws Exception {
-        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
-        drain(activity);
-        String key = "fixture-tmdb-key";
-        assertTrue(Keys.write(activity, Keys.TMDB, key));
-        assertEquals("sweep", Keys.catalogEngine(activity));
-        assertNull(Keys.activeTmdbKey(activity));
-        call(activity, "openContentSettings", new Class[]{});
-        if (!BuildConfig.CATALOG_COMPARISON) {
-            assertFalse(menuLabels(activity).contains("Recommendation Engine"));
-            Keys.setCatalogEngine(activity, "tmdb");
+        var controller = Robolectric.buildActivity(HomeActivity.class).create();
+        try {
+            HomeActivity activity = controller.get();
+            String key = "fixture-tmdb-key";
+            assertTrue(Keys.write(activity, Keys.TMDB, key));
+            assertEquals("sweep", Keys.catalogEngine(activity));
             assertNull(Keys.activeTmdbKey(activity));
-        } else {
+            call(activity, "openContentSettings", new Class[]{});
             selectSetting(activity, "Recommendation Engine");
-            assertEquals(List.of("Sweep TV", "StreamRadar", "TMDB"), menuLabels(activity));
+            assertEquals(BuildConfig.CATALOG_COMPARISON ? List.of("Sweep TV", "StreamRadar", "TMDB")
+                    : List.of("Sweep TV", "TMDB"), menuLabels(activity));
             selectSetting(activity, "TMDB");
             assertEquals("tmdb", Keys.catalogEngine(activity));
+            assertEquals(key, Keys.activeTmdbKey(activity));
             assertTrue(menuLabels(activity).contains("TMDB key"));
-            selectSetting(activity, "StreamRadar");
-            assertEquals("streamradar", Keys.catalogEngine(activity));
-            assertFalse(menuLabels(activity).contains("TMDB key"));
+            if (BuildConfig.CATALOG_COMPARISON) {
+                selectSetting(activity, "StreamRadar");
+                assertEquals("streamradar", Keys.catalogEngine(activity));
+                assertFalse(menuLabels(activity).contains("TMDB key"));
+            }
             selectSetting(activity, "Sweep TV");
             assertNull(Keys.activeTmdbKey(activity));
+            assertEquals(key, Keys.read(activity, Keys.TMDB));
+        } finally {
+            controller.destroy();
         }
-        assertEquals(key, Keys.read(activity, Keys.TMDB));
     }
 
     @Test public void anOfflineCardShowsItsTitleWithoutTheLargeAppLogo() throws Exception {
@@ -1783,7 +2054,7 @@ public class HomePreviewTest {
             View item = (View) call(activity, "pickView", new Class[]{Trending.Pick.class}, pick);
             android.widget.TextView fallback = item.findViewWithTag("catalog_placeholder");
             assertEquals("Offline title\nNetflix", fallback.getText().toString());
-            assertNull(((android.widget.ImageView) item.findViewWithTag("backdrop")).getDrawable());
+            assertNull(((android.widget.ImageView) item.findViewWithTag("poster")).getDrawable());
         }
     }
 
@@ -1794,33 +2065,37 @@ public class HomePreviewTest {
         Trending.Pick missing=new Trending.Pick();
         missing.id=-998;missing.kind="tv";missing.title="Cached title";missing.pkg=PACKAGES[1];
         missing.service="Netflix";missing.tab=Trending.TRENDING;missing.sweep=true;
+        missing.releaseDate = java.time.LocalDate.now().minusDays(180).toString();
+        File poster = new File(activity.getCacheDir(), "arriving-poster.png");
+        missing.poster = poster;
         call(activity,"onPicks",new Class[]{List.class},List.of(missing));
         call(activity,"focusTabs",new Class[]{int.class},1);settle();
         PicksRow shelf=(PicksRow)field(activity,"picksRow");
         View original=shelf.getChildAt(0);assertNotNull(original.findViewWithTag("catalog_placeholder"));
         int selected=shelf.anchor();
-        File poster=File.createTempFile("arriving-poster-",".png",activity.getCacheDir());
         Bitmap bitmap=Bitmap.createBitmap(200,300,Bitmap.Config.ARGB_8888);
         try(FileOutputStream output=new FileOutputStream(poster)){assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,output));}
         bitmap.recycle();
         Trending.Pick fresh=new Trending.Pick();
         fresh.id=missing.id;fresh.kind=missing.kind;fresh.title=missing.title;fresh.pkg=missing.pkg;
         fresh.service=missing.service;fresh.tab=missing.tab;fresh.sweep=true;fresh.poster=poster;
+        fresh.releaseDate = missing.releaseDate;
         call(activity,"onPicks",new Class[]{List.class},List.of(fresh));
         assertSame(original,shelf.getChildAt(0));assertEquals(selected,shelf.anchor());
-        assertEquals(1,field(activity,"zone"));assertNull(original.findViewWithTag("catalog_placeholder"));
+        assertEquals(1,field(activity,"zone"));assertEquals(View.GONE, original.findViewWithTag("catalog_placeholder").getVisibility());
         assertTrue(original.findViewWithTag("poster").getTag(R.id.img_state).toString().contains(poster.getPath()));
         controller.pause().stop().destroy();
     }
 
     private static void enterCategory(HomeActivity activity, int category) throws Exception {
         call(activity, "focusSettingsSidebar", new Class[]{});
-        for (int moves = 0; moves < 7 && (int) field(activity, "settingsCategory") != category; moves++) {
-            boolean down = (int) field(activity, "settingsCategory") < category;
-            call(activity, "moveSettingsSidebar", new Class[]{boolean.class}, down);
+        for (int moves = 0; moves < 7; moves++) {
+            int highlighted = (int) call(activity, "highlightedSettingsCategory", new Class[]{});
+            if (highlighted == category) break;
+            call(activity, "moveSettingsSidebar", new Class[]{boolean.class}, highlighted < category);
         }
-        assertEquals(category, field(activity, "settingsCategory"));
         key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        assertEquals(category, field(activity, "settingsCategory"));
     }
 
     @Test public void languageGridStartsUnfilteredAndKeepsAnExplicitSelection() throws Exception {
@@ -1848,8 +2123,11 @@ public class HomePreviewTest {
 
     @Test public void rotatingHeaderWidgetSitsBesideControlsAndPausesForFocusAndBackground() throws Exception {
         SectionOptions.set(RuntimeEnvironment.getApplication(), Recommendations.EXPLORE, false);
-        RuntimeEnvironment.getApplication().getSharedPreferences("home", 0).edit().putBoolean("insights", true).apply();
-        var controller=Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true);
+        HomeOptions.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("insights", true)
+                .putBoolean(ContinueOptions.SHOW_TAB, false).apply();
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible();
+        settle();
+        controller.windowFocusChanged(true);
         HomeActivity activity = controller.get();
         assertEquals(View.VISIBLE, activity.findViewById(R.id.top_air).getVisibility());
         drain(activity);
@@ -1861,19 +2139,24 @@ public class HomePreviewTest {
         ViewGroup strip=activity.findViewById(R.id.top_insights);assertEquals(View.VISIBLE,strip.getVisibility());assertEquals(3,strip.getChildCount());assertTrue(((List<?>)field(activity,"chanRows")).isEmpty());
         float dp=activity.getResources().getDisplayMetrics().density;
         assertTrue(strip.getHeight()<=38*dp);
-        assertEquals(Math.round(196 * dp), strip.getWidth());
         View air = activity.findViewById(R.id.top_air);
         assertEquals(Math.round(140 * dp), air.getWidth());
-        View meters = activity.findViewById(R.id.meters);
+        Meters meters = activity.findViewById(R.id.meters);
         assertSame(strip, meters.getParent());
+        assertEquals(View.VISIBLE, meters.getVisibility());
+        assertEquals(meters.contentWidth(), strip.getWidth());
+        assertTrue(strip.getWidth() < Math.round(196 * dp));
         assertEquals(strip.getHeight(), meters.getHeight());
         assertTrue(strip.getRight() < air.getLeft());
         assertTrue(air.getRight() < activity.findViewById(R.id.icon_inputs).getLeft());
-        int airX = air.getLeft();
+        int[] airLocation = new int[2];
+        air.getLocationInWindow(airLocation);
+        int airX = airLocation[0];
         int[] settingsLocation = new int[2];
         activity.findViewById(R.id.icon_settings).getLocationInWindow(settingsLocation);
         int settingsX = settingsLocation[0];
-        assertEquals(Math.round(414*dp),activity.findViewById(R.id.dock_band).getTop());
+        View dockContainer = (View) activity.findViewById(R.id.dock_band).getParent();
+        assertEquals(Math.round(414 * dp), dockContainer.getTop());
         call(activity,"focusDock",new Class[]{int.class},0);int first=(int)field(activity,"insightIdx");
         // Invoke one timer tick directly: advancing the whole looper also runs unrelated Home refresh callbacks.
         call(activity,"rotateTopInsight",new Class[]{});
@@ -1885,7 +2168,8 @@ public class HomePreviewTest {
         fade.end();assertOneInsightVisible(strip,next);
         layout(root);
         assertEquals(Math.round(196*dp), strip.getWidth());
-        assertEquals(airX, air.getLeft());
+        air.getLocationInWindow(airLocation);
+        assertEquals(airX, airLocation[0]);
         activity.findViewById(R.id.icon_settings).getLocationInWindow(settingsLocation);
         assertEquals(settingsX, settingsLocation[0]);
         assertEquals(1f,strip.getChildAt(next).getAlpha(),0f);
@@ -1914,6 +2198,36 @@ public class HomePreviewTest {
     }
     private static void assertOneInsightVisible(ViewGroup strip,int selected){
         int visible=0;for(int i=0;i<strip.getChildCount();i++){if(strip.getChildAt(i).getVisibility()==View.VISIBLE){visible++;assertEquals(selected,i);}}assertEquals(1,visible);
+    }
+
+    @Test public void removingHeaderMetricsResizesAndThenHidesTheirWidget() throws Exception {
+        var prefs = HomeOptions.prefs(RuntimeEnvironment.getApplication());
+        prefs.edit().putBoolean("insights", false).putBoolean("widget_ram", true)
+                .putBoolean("widget_storage", false).putBoolean("widget_uptime", true).apply();
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        View root = activity.findViewById(R.id.root);
+        View strip = activity.findViewById(R.id.top_insights);
+        Meters meters = activity.findViewById(R.id.meters);
+        layout(root);
+        int originalWidth = strip.getWidth();
+        assertEquals(meters.contentWidth(), originalWidth);
+        assertTrue(meters.content().contains("Uptime"));
+
+        call(activity, "openSweepSettings", new Class[]{int.class}, 3);
+        enterCategory(activity, 4);
+        selectSetting(activity, "Header widgets");
+        selectSetting(activity, HomeOptions.Metric.UPTIME.label);
+        layout(root);
+        assertFalse(meters.content().contains("Uptime"));
+        assertTrue(meters.content().contains("RAM"));
+        assertEquals(meters.contentWidth(), strip.getWidth());
+        assertTrue(strip.getWidth() < originalWidth);
+
+        selectSetting(activity, HomeOptions.Metric.RAM.label);
+        assertEquals(View.GONE, strip.getVisibility());
+        controller.pause().stop().destroy();
     }
 
     @Test public void marketControlsAreInlineAndReturnToHeaderWidgets() throws Exception {
@@ -1965,6 +2279,7 @@ public class HomePreviewTest {
         drain(activity);
         call(activity, "openSweepSettings", new Class[]{int.class}, 3);
         for (int category = 0; category < 6; category++) key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
         assertTrue(menuLabels(activity).contains("Weather location"));
         key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
         assertEquals(0, field(activity, "settingsSidebarAction"));
@@ -1998,7 +2313,7 @@ public class HomePreviewTest {
         controller.pause().stop().destroy();
     }
 
-    private static void selectSetting(HomeActivity activity, String title) throws Exception {
+    static void selectSetting(HomeActivity activity, String title) throws Exception {
         List<?> items = (List<?>) field(activity, "menuItems");
         for (int i = 0; i < items.size(); i++) {
             android.widget.TextView label = ((View) items.get(i)).findViewById(R.id.input_label);
@@ -2016,10 +2331,10 @@ public class HomePreviewTest {
         activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
         activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
-    private static Object field(Object object, String name) throws Exception {
+    static Object field(Object object, String name) throws Exception {
         Field f = object.getClass().getDeclaredField(name); f.setAccessible(true); return f.get(object);
     }
-    private static Object call(Object object, String name, Class<?>[] types, Object... args) throws Exception {
+    static Object call(Object object, String name, Class<?>[] types, Object... args) throws Exception {
         Method m = object.getClass().getDeclaredMethod(name, types); m.setAccessible(true); return m.invoke(object, args);
     }
     private static void save(View root, String name) throws Exception {

@@ -36,7 +36,7 @@ If the TV shows **App blocked to protect your device**, leave Play Protect enabl
 ## Install from a laptop
 
 1. Download and extract [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) for macOS, Windows, or Linux. Open a terminal in the extracted directory. The examples use `adb`. Use `./adb` on macOS or Linux, or `.\adb.exe` in PowerShell if it is outside your PATH.
-2. Download `sweep-tv.apk` and `SHA256SUMS` from the Assets section of the [signed preview release](https://github.com/akhiltaneja/SweepMyTv/releases/tag/v1.3.0-sweep.151). Verify the APK’s SHA-256 against the matching line in `SHA256SUMS`. Run `shasum -a 256 sweep-tv.apk` on macOS, `sha256sum sweep-tv.apk` on Linux, or `Get-FileHash .\sweep-tv.apk -Algorithm SHA256` in PowerShell. Run the check from the APK’s download folder or use its full path.
+2. Download `sweep-tv.apk` and `SHA256SUMS` from the Assets section of the [newest published preview](https://github.com/akhiltaneja/SweepMyTv/releases). Verify the APK’s SHA-256 against the matching line in `SHA256SUMS`. Run `shasum -a 256 sweep-tv.apk` on macOS, `sha256sum sweep-tv.apk` on Linux, or `Get-FileHash .\sweep-tv.apk -Algorithm SHA256` in PowerShell. Run the check from the APK’s download folder or use its full path.
 3. Put the laptop and TV on the same Wi-Fi. On the TV, open **Settings → About** and select **Build** seven times, or until Developer options appear. Enable **Wireless debugging** or the **Network/ADB debugging** option your TV provides.
 
 ### Connect to the TV
@@ -70,18 +70,50 @@ Replace the device address with the entry from `adb devices -l`. Use the full pa
 adb -s 192.168.1.100:5555 install -r sweep-tv.apk
 ```
 
-Wait for `Success` and open Sweep TV from Apps. The `-r` flag preserves data when updating an existing copy signed with the same key. If Android reports a signing conflict, check how the existing copy was installed before removing it. Disconnect the session and turn off TV debugging when you are finished with it.
+Wait for `Success` and open Sweep TV from Apps. The `-r` flag preserves data when updating an existing copy signed with the same key. If Android reports a signing conflict, check how the existing copy was installed before removing it.
+
+### Set and verify Android Home
+
+From the repository root with Python 3.8 or newer, use [the Sweep TV setup script](../launcher/setup-tv.py). To include installation, supply `--apk sweep-tv.apk --sha256 APK_SHA256` using the published digest. After an earlier install, run:
+
+```sh
+python3 launcher/setup-tv.py --tv TV_ADDRESS --set-home
+```
+
+Add `--screensaver` to select and enable the built-in Sweep TV Clock, or pass it on its own to change only the screensaver. The clock requires a build that includes it. On Windows use `py -3` and pass the full ADB executable path with `--adb` if needed.
+
+The script saves your previous Home before installing, opens Sweep TV, then checks which launcher Android opens from Settings. In an interactive terminal on Xiaomi and Redmi TVs, it also asks you to press the **physical Home button** once and then twice quickly. For each check, wait for the screen to settle. Answer **no** if you saw PatchWall, Live TV, or a black flash. A failed handover restores the saved Home and checks that it opens.
+
+If you already use Sweep TV as Home, you can test your remote without changing your default launcher:
+
+```sh
+python3 launcher/setup-tv.py --tv TV_ADDRESS --test-remote
+```
+
+For an assisted installation, combine `--set-home --test-remote` in a terminal where you can answer both prompts. Keep the printed recovery record from the original handover. Use `--restore PATH_TO_RECORD` with the same TV and Android user to switch back. Leave debugging on until the checks finish.
+
+| TV behavior | Setup path |
+| --- | --- |
+| Android TV, Google TV, or another launcher is already selected | Use `--set-home`. If Android shows the launcher chooser, choose a working default first so setup can save a recovery target. |
+| The physical Home button opens PatchWall, Live TV, or another launcher | In Sweep TV, open **Finish setup → Check your Home button → Fix remote button**. If prompted, enable the helper and test Home again. If needed, use **Fix remote button**, press the button, and confirm **Use as Home**. Try a spare remote button if the TV keeps the original button for itself. On earlier builds, use **Remote buttons → Set up a shortcut button** and choose **Sweep TV**. |
+| Google TV Setup also claims Home | Keep the stock launcher enabled. Use `--diagnose` to see which activities claim Home. |
+| TCL starts with a previous app or HDMI showing | Verify Home from that screen and again after restart. If you use the optional helper, check Accessibility after reboot. |
+| ColorOS TV rejects a replacement Home | Keep the stock Home and open Sweep TV from Apps. |
+
+The advanced `--disable-stock PACKAGE` option requires your specific choice of the current supported stock Home. It only retries with that launcher disabled after a failed handover, and only if Sweep TV is the sole other Home app. Test the remote, inputs and Assistant before turning off debugging.
 
 ## First launch
 
 Follow the [first-time setup guide](https://sweepmytv.com/tutorials/first-time-setup/) after installing.
 
-Open **Apps → Sweep TV** to reach its home screen. Select the settings icon at the top right, then go to **Sweep TV settings → System → Finish setup**.
+Open **Apps → Sweep TV**. On a fresh install, choose **Make default** to open Android’s confirmation or **Try it first** to explore. If Android already uses Sweep TV as Home, the launcher opens directly.
 
-- **Choose what Home opens.** If your TV offers a **Home app** picker, use it to select Sweep TV. If the physical Home button still goes to stock Home, review **Home button helper** in Finish setup and enable it if needed.
-- **Set up Continue Watching** by reviewing **Notification access** and **Read TV listings** in Finish setup if they are available on your TV. What appears depends on the apps that share playback information.
-- **Choose your sports.** In **System → Finish setup**, enable Formula 1, Cricket, or both under **Sports to follow**. Both start off when you have no saved choice.
+- **Check Home.** Press the physical Home button from another app. If it opens PatchWall or Live TV, choose **Quick Settings → Finish setup → Home button opens another app?** for help with your remote.
+- **Review your checklist.** Open **Quick Settings → Finish setup** at any time. A green row with a check and crossed-out text marks a completed step. You can open completed steps again.
+- **Choose features when you want them.** TV listings adds supported Continue Watching entries. For playback from more apps, enable **Sweep TV: recently watched** under Android’s **Notification access**. Select **Set up Aerial Views** to configure the screensaver. Under **Sports on Home**, switch **Formula 1** and **Cricket** on or off independently. Both start off.
 - **Make it yours.** Choose your dock apps and theme in Sweep TV settings. You can install and use the launcher without a catalog key. The available discovery options depend on your build.
 - **Check your TV.** Try the physical remote, streaming playback, and any inputs you use. [Report your TV](https://github.com/akhiltaneja/SweepMyTv/issues/new?template=tv-test.yml) with its model and firmware if you can share your results.
+
+Builds with install reporting enabled automatically send a randomly generated installation ID and the app version after you open Sweep TV. The service keeps a hash of the ID to count each installation once. Check the release notes for availability.
 
 See the [troubleshooting notes](../README.md#updates-and-troubleshooting) for installation or remote problems, and the [recovery guide](../README.md#optional-cleanup-and-recovery) to return to stock Home.

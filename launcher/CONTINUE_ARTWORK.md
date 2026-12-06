@@ -7,9 +7,8 @@ artwork now resolves two independent image roles. An app's explicit title poster
 wins for its matching orientation; TMDB's per-title image gallery fills a missing
 landscape backdrop or portrait poster. Matching still requires one unique exact
 film/series title, so an ambiguous title cannot borrow another show's image.
-YouTube video titles are never searched as film/series titles. Continue Watching
-continues to ignore the discovery-language filter and preserves resume intents,
-progress, removal identity and YouTube visibility preferences.
+YouTube videos use their own visibility setting. Continue Watching preserves
+resume links, progress and the identity used to remove a title from the row.
 
 An episode's poster field is not sufficient proof of promotional art. On the actual
 TV, Monarch's old poster cache is a scene of a character driving, while its old
@@ -18,19 +17,14 @@ are accepted only for movie/series/season-level program records. Apple episode a
 unknown records may supply a separate portrait poster. Other apps retain their
 explicit distinct poster field: actual-TV testing showed that JioHotstar and
 Prime Video publish legitimate landscape promotional covers there. This is a
-provider-specific rule, not a universal classification of images. Identical
-thumbnail and poster URIs remain rejected in Title artwork mode. Ambiguous episode landscape art
+provider-specific rule, not a universal classification of images. Movie, series and season records can reuse one URI for their title poster and thumbnail. Episode records still require a distinct poster in Title artwork mode. Ambiguous episode landscape art
 falls back to the title's catalog art, rather than being presented as promotional
 art. This cannot expose every asset available inside the Apple TV app.
 
 TMDB gallery selection checks orientation, dimensions, image language and ratings;
 landscape prefers language-neutral images, and portraits prefer device-language
 then English artwork. Stable path ordering breaks ties. Original TMDB image URLs
-are used, rather than the old w1280 request. A portrait-only fallback is contained
-within the expanded card, rather than cropped into a landscape image. Source-only
-landscape art is contained on small Continue cards if no portrait exists. Continue
-artwork decodes at display size in full-color ARGB, with an 8 MiB decoded cache;
-there is no sharpening or upscaling.
+are used, rather than the old w1280 request. Every Continue card uses the same 2:3 portrait shape, including the focused card. When the app has no matching portrait, the card shows the title and progress. The decoder keeps display-sized ARGB bitmaps in an 8 MiB memory cache.
 
 The new recent/title-artwork-v2 cache keeps the encoded source bytes without JPEG
 recompression. Downloads stream to disk, are validated by image bounds, are limited
@@ -61,3 +55,12 @@ Sources:
 - https://developer.themoviedb.org/reference/tv-series-images
 - https://developer.themoviedb.org/reference/movie-images
 - https://developer.themoviedb.org/docs/image-basics
+
+For the regional Continue Watching lookup, see the [feed schema, sample record and launcher integration](catalog/portraits/README.md).
+
+
+### General provider and catalogue lookup (.173)
+
+Sweep reads the app’s Watch Next program and can look up its movie, series or season in Android TV preview channels published by that same package. Source IDs take precedence. Title fallback requires a unique match of the same kind and uses available year or season data. Same-name collisions, unavailable channel permissions and episode stills in title-art mode can limit coverage. The selection preserves playback links and progress. Regional matches fill missing artwork independently; all devices fetch the same archive. The publisher checks chart images against the canonical work, then uses the server’s verified TMDB metadata to fill available roles. The TV makes no per-title request to Sweep.
+
+The launcher keeps up to 64 provider preview lookup results in memory, including misses. A provider change clears them, and they expire after five minutes. The regional archive has a local lookup table keyed by provider and title ID or normalized name. Saved Continue artwork uses the available provider identifiers, media type, year and season to distinguish editions across restarts. The playback snapshot retains the original item's artwork paths and progress.

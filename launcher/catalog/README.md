@@ -41,6 +41,41 @@ reserves up to 16 distinct English Netflix titles when it reaches capacity.
 The launcher can use this pool to fill recommendations for a single supported
 app. Recently Released continues to use eligible debut dates in the discovery catalog.
 
+To expand the Sony LIV library, run `python3 launcher/catalog/admin/catalog_admin.py refresh-sony-liv`.
+It combines both official Originals listings and the Premium catalogue, including
+licensed films. It matches Sony LIV’s exact title pages to TMDB by title and year and checks
+India subscription availability, poster, original language, synopsis, and IMDb
+rating (6.0 minimum). Discovery reviews up to 160 unique links and can add up to
+120 eligible titles per run, rather than stopping after eight. Subsequent cloud
+refreshes discover new Sony LIV entries and recheck the existing pool. The TV
+snapshot reserves space for up to 48 distinct Sony LIV titles when available.
+It retains the existing English-app coverage and recent-title allowances, gives
+ZEE5 a minimum allocation, and fills remaining capacity evenly across providers.
+This prevents a large back catalogue from crowding out the smaller apps.
+
+The private library and the TV snapshot are separate: the library can retain 900
+listings; current launchers accept at most 192 listings/512 KiB per snapshot.
+This expansion keeps that wire format and limit unchanged. The cloud refresh runs
+at 00:00, 06:00, 12:00 and 18:00 IST. Every run refreshes the supported chart/recent
+sources and discovers Sony LIV additions. The 06:00 IST run also discovers more
+Netflix English and Apple TV titles, adding eligible back-catalogue entries to
+the saved library. It replaces the normal refresh at that time, so there are
+four scheduled runs a day, not five. GitHub may delay scheduled jobs.
+
+The workflow passes `github.event.schedule` to the producer as
+`SWEEP_CATALOG_SCHEDULE`; `30 0 * * *` selects broader discovery. Manual runs can
+still request it with `expand_library`. Failed validation preserves the previous
+public feed, and no new title is guaranteed when the sources have no new eligible
+entries. The recurrence runs in GitHub Actions and Cloudflare, independently of
+the owner's Mac or an open agent chat.
+Every addition still passes the existing identity, metadata, subscription and
+artwork checks. These listings do not imply that a viewer has a subscription.
+Sony's regional listings differ by location. The discovery module also includes
+public movie links observed on Sony LIV India's Premium page; these are discovery
+inputs only and must pass the same live checks as every other candidate. A
+display title's repeated release year is normalized only when it agrees with
+the year on the provider page.
+
 Catalog Admin has separate Trending and Recently Released views, ordered as
 published in the feed. Open a listing to move or hide it in that section.
 Choose Hidden by you to restore it. Section edits persist across refreshes and
@@ -71,7 +106,7 @@ Start the Mac listener with `python3 launcher/catalog/admin/catalog_admin.py ser
 Use `-PsweepCatalogBase=http://127.0.0.1:4190/catalog` with
 `adb reverse tcp:4190 tcp:4191` for the Mac feed. The TV tunnel reaches
 only the read-only feed. The normal build
-uses Sweep TV with an HTTPS feed URL and ships without the comparison picker.
+defaults to the Sweep TV HTTPS feed. In Content settings → Recommendation Engine, users can switch to TMDB using their own key. StreamRadar uses the snapshot bundled with private comparison builds.
 
 ### Cloud catalog
 

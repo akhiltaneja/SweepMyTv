@@ -13,6 +13,41 @@ import java.io.*;
 
 @RunWith(RobolectricTestRunner.class) @Config(sdk=29) @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 public class ContentProfilesTest {
+    @Test public void resumeLanguagesUseExactProviderTitlesAndOriginalMetadata() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        Trending.Pick modernFamily = title("Modern Family", Cricket.HOTSTAR, "watchnext", "", 1);
+        Trending.Pick hindi = title("Hindi series", Cricket.PRIME, "recent", "", 2);
+        Trending.Pick ambiguous = title("Same name", Cricket.PRIME, "recent", "", 3);
+        new TitleLanguages(List.of(
+                title("Hindi series", Cricket.PRIME, "tv", "hi", 101),
+                title("Modern Family", Cricket.PRIME, "tv", "hi", 102),
+                title("Same name", Cricket.PRIME, "movie", "hi", 103),
+                title("Same name", Cricket.PRIME, "tv", "en", 104)))
+                .resolveCached(context, List.of(modernFamily, hindi, ambiguous));
+        assertEquals("hi", hindi.lang);
+        assertEquals("", modernFamily.lang);
+        assertEquals("", ambiguous.lang);
+        modernFamily.mediaKind = "tv";
+        TitleLanguages.resolveMissing(context, List.of(modernFamily), path -> new JSONObject().put(
+                "results", new JSONArray().put(new JSONObject().put("id", 1421).put("name", "Modern Family")
+                        .put("media_type", "tv").put("original_language", "en"))));
+        assertEquals("en", modernFamily.lang);
+        assertFalse(ContinueOptions.languageAllowed(Set.of("hi"), modernFamily));
+        modernFamily.lang = "";
+        new TitleLanguages(List.of()).resolveCached(context, List.of(modernFamily));
+        assertEquals("en", modernFamily.lang);
+    }
+
+    private static Trending.Pick title(String name, String pkg, String kind, String language, int id) {
+        Trending.Pick pick = new Trending.Pick();
+        pick.title = name;
+        pick.pkg = pkg;
+        pick.kind = kind;
+        pick.lang = language;
+        pick.id = id;
+        return pick;
+    }
+
     @Test public void originalLanguageIsStrictAndUnknownNeverFallsBackToEnglish(){
         List<Trending.Pick> all=new ArrayList<>();for(String language:new String[]{"en","hi","ta","","en"}){Trending.Pick p=new Trending.Pick();p.lang=language;all.add(p);}
         assertEquals(2,ContentLanguages.filter(all,Set.of("en")).size());assertEquals(1,ContentLanguages.filter(all,Set.of("hi")).size());assertEquals(3,ContentLanguages.filter(all,Set.of("en","hi")).size());assertEquals(5,ContentLanguages.filter(all,Collections.emptySet()).size());
@@ -23,12 +58,33 @@ public class ContentProfilesTest {
         assertEquals(1,filtered.size());assertEquals(1,filtered.get(0).items.size());assertEquals("hi",filtered.get(0).items.get(0).lang);assertEquals(3,app.items.size());
         assertTrue(ContentLanguages.channels(List.of(app),Set.of("ta")).isEmpty());
     }
+
+    @Test public void appPublishedCardsUseCatalogLanguageForTheSameProviderAndFilmEdition() {
+        Channels.Channel app = new Channels.Channel();
+        app.key = Cricket.HOTSTAR + "|Top Picks For You";
+        Trending.Pick published = title("Same name", Cricket.HOTSTAR, "channel", "", 1);
+        published.mediaKind = "movie";
+        published.releaseDate = "2024-06-20";
+        Trending.Pick recentHindi = title("Same name", Cricket.HOTSTAR, "movie", "hi", 2);
+        recentHindi.year = "2024";
+        Trending.Pick earlierEnglish = title("Same name", Cricket.HOTSTAR, "movie", "en", 3);
+        earlierEnglish.year = "2021";
+        Trending.Pick unknown = title("Unverified pick", Cricket.HOTSTAR, "channel", "", 4);
+        app.items.addAll(List.of(published, unknown));
+        TitleLanguages metadata = new TitleLanguages(List.of(recentHindi, earlierEnglish));
+
+        assertEquals(List.of(published), ContentLanguages.channels(List.of(app), Set.of("hi"),
+                metadata::originalLanguage).get(0).items);
+        assertTrue(ContentLanguages.channels(List.of(app), Set.of("en"), metadata::originalLanguage).isEmpty());
+        assertEquals(List.of(published, unknown), ContentLanguages.channels(List.of(app), Set.of(),
+                metadata::originalLanguage).get(0).items);
+        assertEquals("", published.lang);
+    }
     @Test public void weeklyTrendingHonoursHindiAndMixedSelections() throws Exception {
         JSONArray movies=new JSONArray();for(int i=0;i<3;i++)movies.put(new JSONObject().put("id",i+1).put("original_language",new String[]{"en","hi","ta"}[i]).put("backdrop_path","/x.jpg"));
         assertEquals("hi",Trending.weeklyInLanguages(movies,new JSONArray(),Set.of("hi")).get(0).getString("original_language"));assertEquals(2,Trending.weeklyInLanguages(movies,new JSONArray(),Set.of("en","ta")).size());
     }
     @Test public void cacheImmediatelyHonoursSelectionWithoutAnotherNetworkRefresh() throws Exception {
-        org.junit.Assume.assumeTrue(BuildConfig.CATALOG_COMPARISON);
         Context c=RuntimeEnvironment.getApplication();Keys.write(c,Keys.TMDB,"fixture-not-a-real-key");
         Keys.setCatalogEngine(c, "tmdb");
         android.content.pm.PackageInfo info=new android.content.pm.PackageInfo();info.packageName="fixture.provider";Shadows.shadowOf(c.getPackageManager()).installPackage(info);

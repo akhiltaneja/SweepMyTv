@@ -11,6 +11,7 @@ import java.net.URLEncoder;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /** Exact-title catalog artwork, separate from captured playback artwork. Network calls run off the UI thread. */
 final class TitleArtwork {
@@ -20,6 +21,8 @@ final class TitleArtwork {
     private static final String GRAND_TOUR_2026_COVER =
             "asset_2b3010ed2bc7375e3a5ac8dd577a881ec76636295aae2a764daf501255df17d8.img";
     private static final String GRAND_TOUR_2026_PRIME_ID = "0HJALB095O1KZ90Z1DO6N7Q37P";
+    private static final String GRAND_TOUR_2026_WATCH_NEXT_SHA256 =
+            "7dd29235ebfaaeade117cbd730c812744b791d1a100823a93878f7fd076db6f4";
     private TitleArtwork(){}
     static final class Pair {
         File landscape,portrait;
@@ -31,7 +34,22 @@ final class TitleArtwork {
     @FunctionalInterface
     interface MetadataLookup { JSONObject get(String path) throws Exception; }
     interface Catalog extends MetadataLookup { File image(String path) throws Exception; }
-    private static String key(Trending.Pick p){return ArtworkAssets.hash(p.pkg+"\n"+queryTitle(p.title)+"\n"+java.util.Locale.getDefault().getLanguage());}
+    private static String identity(Trending.Pick p) {
+        String provider=ManagedCatalog.providerForPackage(p.pkg);
+        String link=RegionalPortraits.providerId(provider,p.intentUri);
+        if(link.isEmpty() && p.intentUri!=null) link=p.intentUri;
+        ContinueOptions.Episode episode=ContinueOptions.episode(p);
+        String year=p.year;
+        if(year.isEmpty() && "movie".equals(p.mediaKind) && p.releaseDate.length()>=4) year=p.releaseDate.substring(0,4);
+        if(link.isEmpty() && p.providerContentId.isEmpty() && p.mediaKind.isEmpty() && year.isEmpty() && episode==null) return "";
+        return new JSONArray().put(link).put(p.providerContentId).put(p.mediaKind).put(year)
+                .put(episode==null ? 0 : episode.season).toString();
+    }
+    static String key(Trending.Pick p) {
+        String scope=identity(p);
+        String base=p.pkg+"\n"+queryTitle(p.title)+"\n"+java.util.Locale.getDefault().getLanguage();
+        return ArtworkAssets.hash(scope.isEmpty() ? base : base+"\n"+scope);
+    }
     private static File index(Context c,Trending.Pick p,String role){return new File(ArtworkAssets.dir(c),role+"_"+key(p)+".json");}
     private static Pair read(Context c,JSONObject value){File wide=ArtworkAssets.saved(c,value.optString("landscape")),tall=ArtworkAssets.saved(c,value.optString("portrait"));return new Pair(ArtworkAssets.landscape(wide)?wide:null,ArtworkAssets.portrait(tall)?tall:null);}
     private static JSONObject json(Pair pair)throws Exception{return new JSONObject().put("landscape",pair.landscape==null?"":pair.landscape.getName()).put("portrait",pair.portrait==null?"":pair.portrait.getName());}
@@ -40,9 +58,13 @@ final class TitleArtwork {
     }
 
     static int verifiedSeries(Trending.Pick pick, File provider) {
-        if (!Cricket.PRIME.equals(pick.pkg) || !"thegrandtour".equals(normalize(pick.title))) return 0;
+        if (!isPrimeGrandTour(pick)) return 0;
         if (provider != null && GRAND_TOUR_2026_COVER.equals(provider.getName())) return GRAND_TOUR_2026;
         return pick.intentUri != null && pick.intentUri.contains(GRAND_TOUR_2026_PRIME_ID) ? GRAND_TOUR_2026 : 0;
+    }
+
+    private static boolean isPrimeGrandTour(Trending.Pick pick) {
+        return Cricket.PRIME.equals(pick.pkg) && "thegrandtour".equals(normalize(pick.title));
     }
 
     static void applyCached(Context c,Trending.Pick p){
@@ -54,10 +76,15 @@ final class TitleArtwork {
         apply(c,p,posterUri,thumbnailUri,false);
     }
     static void apply(Context c,Trending.Pick p,String posterUri,String thumbnailUri,boolean titleLevel){
-        File provider=prefersCatalog(p.pkg)||posterUri==null||posterUri.isEmpty()||posterUri.equals(thumbnailUri)?null:ArtworkAssets.load(c,posterUri);
+        boolean trusted=titleLevel || (!prefersCatalog(p.pkg) && posterUri!=null && !posterUri.equals(thumbnailUri));
+        File provider=trusted && posterUri!=null && !posterUri.isEmpty()?ArtworkAssets.load(c,posterUri):null;
+        if(titleLevel)p.providerTitleArt=provider;
         // An episode's landscape "poster" may still be a scene, as Apple TV publishes for Monarch.
         if(!titleLevel&&AppleResumeCache.PACKAGE.equals(p.pkg)&&!ArtworkAssets.portrait(provider))provider=null;
         apply(c,p,provider,catalog(c));
+        if(ArtworkAssets.landscape(provider))p.resumeBanner=provider;
+        if(titleLevel && ArtworkAssets.portrait(provider))p.poster=provider;
+        if(titleLevel && ArtworkAssets.landscape(provider)){p.image=provider;p.resumeBanner=provider;}
     }
     static void apply(Context c,Trending.Pick p,File provider,Catalog api){
         if(prefersCatalog(p.pkg))provider=null;
@@ -67,12 +94,55 @@ final class TitleArtwork {
     }
     private static void saveSelection(Context c,Trending.Pick p,Pair pair){try{ArtworkAssets.write(index(c,p,"selection"),json(pair));}catch(Exception ignored){}}
     static void restoreCached(Context c,Trending.Pick p,boolean titleSnapshot){
-        if(prefersCatalog(p.pkg)){applyCached(c,p);return;}
-        File provider=p.poster;Pair selected=read(c,ArtworkAssets.read(index(c,p,"selection")));
-        if(titleSnapshot){if(selected.landscape==null&&selected.portrait==null){if(ArtworkAssets.landscape(p.image))selected.landscape=p.image;if(ArtworkAssets.portrait(p.poster))selected.portrait=p.poster;}}
-        else if(ArtworkAssets.portrait(provider))selected.portrait=provider;
+        File snapshotPoster=p.poster;
+        if(prefersCatalog(p.pkg)){
+            applyCached(c,p);
+            if(p.poster==null&&ArtworkAssets.portrait(snapshotPoster))p.poster=snapshotPoster;
+            return;
+        }
+        Pair selected=read(c,ArtworkAssets.read(index(c,p,"selection")));
+        if(titleSnapshot&&selected.landscape==null&&selected.portrait==null&&ArtworkAssets.landscape(p.image))selected.landscape=p.image;
+        if((!titleSnapshot||selected.portrait==null)&&ArtworkAssets.portrait(snapshotPoster))selected.portrait=snapshotPoster;
         selected.put(p);
     }
+    static void fillCatalogPosters(List<Trending.Pick> entries, Function<Trending.Pick, Trending.Pick> lookup,
+                                   Function<String, File> loadPoster) {
+        for (Trending.Pick entry : entries) {
+            if (entry.regionalPortraitChecked || ContinueOptions.isYouTube(entry.pkg) || ArtworkAssets.portrait(entry.poster)
+                    || ArtworkAssets.portrait(entry.image)) continue;
+            Trending.Pick title = isPrimeGrandTour(entry) ? null : lookup.apply(entry);
+            File poster = title == null ? null : title.poster;
+            if (!ArtworkAssets.portrait(poster)) {
+                String url = verifiedPosterUrl(entry);
+                if (url != null) poster = loadPoster.apply(url);
+            }
+            if (ArtworkAssets.portrait(poster)) entry.poster = poster;
+        }
+    }
+
+    // Series-level portraits for verified provider/title pairs missing from the rotating catalogue.
+    static String verifiedPosterUrl(Trending.Pick entry) {
+        if ("movie".equals(entry.mediaKind)) return null;
+        String title = normalize(entry.title);
+        if (Cricket.HOTSTAR.equals(entry.pkg)) {
+            if ("visionquest".equals(title)) return "https://image.tmdb.org/t/p/w780/WGyAyBPncfuu8MZhLY9RtfZPM0.jpg";
+            if ("modernfamily".equals(title)) return metahubPoster("tt1442437");
+        }
+        if (prefersCatalog(entry.pkg) && "kaunbanegacrorepati".equals(title)) return metahubPoster("tt0250875");
+        if (isPrimeGrandTour(entry)) {
+            if (verifiedSeries(entry, entry.image) == GRAND_TOUR_2026) return metahubPoster("tt44974627");
+            // Android's Watch Next cache can retain the re-encoded banner without a Prime series ID.
+            if (entry.image != null && GRAND_TOUR_2026_WATCH_NEXT_SHA256.equals(ArtworkAssets.fileHash(entry.image))) {
+                return metahubPoster("tt44974627");
+            }
+        }
+        return null;
+    }
+
+    private static String metahubPoster(String imdbId) {
+        return "https://images.metahub.space/poster/large/" + imdbId + "/img";
+    }
+
     static void resolveRecent(Context c,List<Trending.Pick> list){
         if (list.isEmpty()) return;
         Catalog api = catalog(c);
@@ -86,6 +156,14 @@ final class TitleArtwork {
                 }
             }
         }
+        if(ContinueOptions.titleArtwork(c)) {
+            for(Trending.Pick p:list) {
+                if(ArtworkAssets.portrait(p.providerTitleArt))p.poster=p.providerTitleArt;
+                if(ArtworkAssets.landscape(p.providerTitleArt)){p.image=p.providerTitleArt;p.resumeBanner=p.providerTitleArt;}
+            }
+        }
+        ProviderCovers.fill(c,list);
+        RegionalPortraits.fill(c,list);
     }
     static void resolveRecent(Context c,List<Trending.Pick> list,Catalog api){
         for(Trending.Pick p:list)if(ContinueOptions.include(c,p.pkg)){
@@ -105,7 +183,7 @@ final class TitleArtwork {
     }
     private static Pair withLegacy(Context c,Trending.Pick p,Pair selected){
         // Old files were exact-title TMDB catalog art, never the app's playback thumbnail.
-        if(!prefersCatalog(p.pkg)&&selected.landscape==null&&selected.portrait==null){
+        if(!prefersCatalog(p.pkg)&&selected.landscape==null&&selected.portrait==null&&identity(p).isEmpty()){
             File old=new File(c.getExternalFilesDir(null),"recent/title-artwork/"+ArtworkAssets.hash(p.pkg+"\n"+queryTitle(p.title))+".jpg");
             if(old.isFile()){
                 File saved=ArtworkAssets.load(c,android.net.Uri.fromFile(old).toString());

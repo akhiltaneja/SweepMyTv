@@ -2,6 +2,8 @@
 
 Parts of the title row and media-session listener include code from [Talkies by Raju / TechPP](https://github.com/rajupp/talkies), under the MIT license. The accompanying LICENSE contains the original copyright and license text.
 
+The verified Home handover and launcher recovery in `launcher/setup-tv.py` adapt the approach in [CleanYourTV v3.5.0](https://github.com/Gathin23/cleanyourtv/blob/v3.5.0/launcher/build-and-install.sh). Copyright (c) 2026 Gathin, under the MIT license below.
+
 The Control Center (`Sleep.java`, `SleepService.java`, `res/xml/sleep_service.xml`, `res/drawable/ic_cc.xml` and the Control Center code in `HomeActivity.java`) is adapted from
 tv-vibehack's launcher, branch `pr/control-center` (https://github.com/samdegan2311/tv-vibehack/tree/pr/control-center), under this license:
 
