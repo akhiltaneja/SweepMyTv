@@ -5,6 +5,8 @@ import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.IntFunction;
 
 /** A bounded circular title reel. Logical titles repeat; views and artwork caches do not grow. */
 public class PicksRow extends ViewGroup {
@@ -14,6 +16,10 @@ public class PicksRow extends ViewGroup {
     private int logicalCount, selected, cycle;
     private final Spring camera = new Spring(0.32f, 0.86f, 0, 0.1f);
     private boolean animating, looping = true;
+    // Long reels keep one view per visible position plus a small buffer on either side.
+    private int[] boundTitles;
+    private int windowStart;
+    private BiConsumer<View, Integer> bindTitle;
     private Runnable onFrame;
     private long frameNanos;
     private final Runnable frame = this::step;
@@ -24,9 +30,9 @@ public class PicksRow extends ViewGroup {
         setClipChildren(false);
     }
 
-    int anchor() { return logicalCount == 0 ? 0 : selected % logicalCount; }
-    int selectedIndex() { return selected; }
-    View anchorItem() { return selected < getChildCount() ? getChildAt(selected) : null; }
+    int anchor() { return logicalCount == 0 ? 0 : Math.floorMod(selected, logicalCount); }
+    int selectedIndex() { return boundTitles == null ? selected : Math.floorMod(selected, getChildCount()); }
+    View anchorItem() { return getChildCount() == 0 ? null : getChildAt(selectedIndex()); }
     Spring camera() { return camera; }
 
     /** Cover the viewport plus recycling guards, with a fixed number of repeated views. */
@@ -34,6 +40,35 @@ public class PicksRow extends ViewGroup {
         if (titles < 2) return titles;
         int needed = (int) Math.ceil(viewport / (double) (width + gap)) + 3;
         return Math.max(titles, ((needed + titles - 1) / titles) * titles);
+    }
+
+    static int windowSize(int viewport, int width) {
+        return (int) Math.ceil(viewport / (double) (width + GAP)) + 4;
+    }
+
+    int titleAtSlot(int slot) {
+        return boundTitles == null ? slot % logicalCount : boundTitles[slot];
+    }
+
+    void setWindowedItems(int titles, int anchor, int capacity, IntFunction<View> create,
+                          BiConsumer<View, Integer> bind) {
+        removeCallbacks(frame);
+        animating = false;
+        removeAllViews();
+        logicalCount = titles;
+        selected = Math.max(0, Math.min(anchor, titles - 1));
+        cycle = 0;
+        bindTitle = bind;
+        boundTitles = new int[capacity];
+        windowStart = selected - 2;
+        for (int slot = 0; slot < capacity; slot++) {
+            int position = windowStart + Math.floorMod(slot - windowStart, capacity);
+            int title = Math.floorMod(position, titles);
+            boundTitles[slot] = title;
+            addView(create.apply(title));
+        }
+        camera.snap(anchorOffset());
+        requestLayout();
     }
 
     static int minimumTitlesToFill(int viewport, int width) {
@@ -59,6 +94,8 @@ public class PicksRow extends ViewGroup {
         removeCallbacks(frame);
         animating = false;
         removeAllViews();
+        boundTitles = null;
+        bindTitle = null;
         for (View view : views) addView(view);
         logicalCount = titles;
         selected = Math.max(0, Math.min(anchor, titles - 1));
@@ -73,7 +110,25 @@ public class PicksRow extends ViewGroup {
     void setAnchor(int anchor, boolean animate, int direction) {
         if (logicalCount == 0) return;
         int next = Math.max(0, Math.min(anchor, logicalCount - 1));
-        if (looping) {
+        if (next == anchor() && direction == 0 && (!animating || animate)) return;
+        if (boundTitles != null) {
+            int delta = next - anchor();
+            if (Math.abs(delta) > logicalCount / 2) delta -= Integer.signum(delta) * logicalCount;
+            selected += delta;
+            // A tab jump or rapid repeats can outrun the buffered views. Bind the destination before focusing it.
+            int visible = (int) Math.floor(camera.value / stride());
+            windowStart = selected - 2;
+            if (visible - 1 < windowStart || visible + boundTitles.length - 4 >= windowStart + boundTitles.length)
+                animate = false;
+            for (int slot = 0; slot < boundTitles.length; slot++) {
+                int position = windowStart + Math.floorMod(slot - windowStart, boundTitles.length);
+                int title = Math.floorMod(position, logicalCount);
+                if (boundTitles[slot] != title) {
+                    boundTitles[slot] = title;
+                    bindTitle.accept(getChildAt(slot), title);
+                }
+            }
+        } else if (looping) {
             int delta = next - anchor();
             if (direction != 0 && logicalCount > 1) delta = direction;
             else if (Math.abs(delta) > logicalCount / 2) delta -= Integer.signum(delta) * logicalCount;
@@ -99,10 +154,10 @@ public class PicksRow extends ViewGroup {
     private void targets(boolean animate) {
         camera.target = anchorOffset() + cycle * getChildCount() * stride();
         if (!animate) {
-            camera.snap(camera.target);
+            removeCallbacks(frame);
+            animating = false;
             rebase();
             layoutItems();
-            requestLayout();
         } else if (!animating) {
             animating = true;
             frameNanos = 0;
@@ -112,6 +167,11 @@ public class PicksRow extends ViewGroup {
 
     private void rebase() {
         // Rebase only after scrolling settles to preserve its direction through the wrap.
+        if (boundTitles != null) {
+            // Shift only by a multiple of both periods so the focused view and its title stay together.
+            selected %= logicalCount * boundTitles.length;
+            windowStart = selected - 2;
+        }
         camera.snap(anchorOffset());
         cycle = 0;
     }
@@ -167,13 +227,19 @@ public class PicksRow extends ViewGroup {
             View child = getChildAt(i);
             float position = i * stride - camera.value;
             // Recycle fully to the left; the next cycle is already laid out at the right.
-            if (looping && logicalCount > 1)
+            if (boundTitles != null) {
+                int virtual = windowStart + Math.floorMod(i - windowStart, boundTitles.length);
+                position = virtual * stride - camera.value;
+            } else if (looping && logicalCount > 1)
                 position -= (float) Math.floor((position + stride) / period) * period;
             int x = Math.round((LEFT + position) * dp);
             if (child.getMeasuredWidth() != width || child.isLayoutRequested())
                 child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-            child.layout(x, 0, x + width, height);
+            if (child.isLayoutRequested() || child.getWidth() != width || child.getHeight() != height)
+                child.layout(x, 0, x + width, height);
+            else if (child.getLeft() != x)
+                child.offsetLeftAndRight(x - child.getLeft());
         }
         invalidate();
     }

@@ -38,7 +38,17 @@ public class Backdrop extends View {
     private Shader themePreview;
     private int[] previewColours;
     private Paint veil;         // with a wallpaper: the veil's gradient, made again when the veil or the height changes
-    private int veilHeight;
+    private final int[] themeStops = new int[3];
+
+    private void updateVeil(int height) {
+        if (!wallpaper || height <= 0) return;
+        themeStops[0] = scrimTop;
+        themeStops[1] = scrimMid;
+        themeStops[2] = scrimBottom;
+        if (veil == null) veil = new Paint();
+        veil.setShader(new LinearGradient(0, 0, 0, height,
+                scrimStops == null ? themeStops : scrimStops, null, Shader.TileMode.CLAMP));
+    }
 
     public Backdrop(Context c, AttributeSet a) {
         super(c, a);
@@ -79,10 +89,21 @@ public class Backdrop extends View {
 
     /** A glow in {@code color} (the focused app's), crossfaded in, in place of a pick's image; 0 for none. */
     void setGlow(int color) {
-        if (wallpaper || (image == null && color == glow)) return;
+        setGlow(color, true);
+    }
+
+    void setGlow(int color, boolean fade) {
+        if (wallpaper) return;
+        if (image == null && color == glow) {
+            if (!fade && prev != null) {
+                prev = null;
+                invalidate();
+            }
+            return;
+        }
         image = null;
         glow = color;
-        compose(true);
+        compose(fade);
     }
 
     /** The veil over a wallpaper as evenly spaced colours, top to bottom; null for the theme's own three. */
@@ -112,7 +133,7 @@ public class Backdrop extends View {
         if (wallpaper) {
             // Draw at the display size, with the veil on top. No second CPU-side copy of the photo.
             cur = prev = null;
-            veil = null;
+            updateVeil(getHeight());
             invalidate();
             return;
         }
@@ -174,6 +195,7 @@ public class Backdrop extends View {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         themePreview = null;
         updateWallpaperLayer(width, height);
+        updateVeil(height);
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -195,13 +217,7 @@ public class Backdrop extends View {
             wallpaperBounds.set((full.width() - iw) / 2, (full.height() - ih) / 2,
                     (full.width() + iw) / 2, (full.height() + ih) / 2);
             canvas.drawBitmap(image, null, wallpaperBounds, paint);
-            if (veil == null || veilHeight != getHeight()) {
-                int[] scrim = scrimStops != null ? scrimStops : new int[]{scrimTop, scrimMid, scrimBottom};
-                veil = new Paint();
-                veil.setShader(new LinearGradient(0, 0, 0, getHeight(), scrim, null, Shader.TileMode.CLAMP));
-                veilHeight = getHeight();
-            }
-            canvas.drawRect(full, veil);
+            if (veil != null) canvas.drawRect(full, veil);
             return;
         }
         if (cur == null) return;

@@ -72,16 +72,23 @@ final class SettingsPopup extends View {
         this.sidebarFocused = sidebarFocused;
         this.sidebarAction = sidebarAction;
         this.tvSettings = tvSettings;
+        removeCallbacks(finishHide);
         animate().cancel();
         setAlpha(1f);
         setVisibility(VISIBLE);
         invalidate();
     }
 
+    private final Runnable finishHide = () -> setVisibility(GONE);
+
     void hide(boolean animate) {
+        removeCallbacks(finishHide);
         animate().cancel();
-        if (animate) animate().alpha(0f).setDuration(110).withEndAction(() -> setVisibility(GONE)).start();
-        else setVisibility(GONE);
+        if (animate && isAttachedToWindow()) {
+            animate().alpha(0f).setDuration(110).start();
+            // Some TVs suppress animations and never dispatch the animator end action.
+            postDelayed(finishHide, 110);
+        } else setVisibility(GONE);
     }
 
     void setThemePreview(boolean active) {

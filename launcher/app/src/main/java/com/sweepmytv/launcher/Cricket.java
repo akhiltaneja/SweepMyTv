@@ -158,7 +158,13 @@ final class Cricket {
         if (prefs.getLong("try_at", 0) > prefs.getLong("ok_at", 0)) prefs.edit().remove("try_at").apply();
     }
 
+    void close() {
+        worker.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+    }
+
     void refreshIfStale(Listener l) {
+        if (worker.isShutdown()) return;
         String key = key();
         if (key == null || running) return;
         long now = System.currentTimeMillis();
@@ -192,7 +198,7 @@ final class Cricket {
                     Log.i(TAG, m.t1 + " v " + m.t2 + (m.live ? " (live)" : "") + " → " + m.watchPkg + (m.watchUri != null ? " (match link)" : " (app)"));
                 }
                 Log.i(TAG, list.size() + " matches (" + (anyLive ? "live" : "none live") + "), " + hits + " requests today");
-                main.post(() -> l.onMatches(list));
+                main.post(() -> { if (!worker.isShutdown()) l.onMatches(list); });
             } catch (Exception e) {
                 Log.w(TAG, "Refresh failed: " + e.getClass().getSimpleName() + " " + e.getMessage());
             } finally {

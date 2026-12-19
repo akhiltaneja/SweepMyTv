@@ -152,17 +152,22 @@ final class Trending {
     }
 
     void readCached(Listener listener) {
+        if (worker.isShutdown()) return;
         String source = catalogSource();
         Set<String> chosen = languages();
         worker.execute(() -> {
             List<Pick> saved = cached();
             main.post(() -> {
+                if (worker.isShutdown()) return;
                 if (source.equals(catalogSource()) && chosen.equals(languages())) listener.onPicks(saved);
             });
         });
     }
 
-    void close() { worker.shutdownNow(); }
+    void close() {
+        worker.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+    }
 
     // ---------------------------------------------------------------- languages (Sweep TV settings → Picks languages)
 
@@ -457,6 +462,7 @@ final class Trending {
             Runnable publish = () -> {
                 List<Pick> all = cached();
                 main.post(() -> {
+                    if (worker.isShutdown()) return;
                     if (appsRevision == revision && langs.equals(prefs.getString("languages", ContentLanguages.DEFAULT))
                             && source.equals(catalogSource()) && java.util.Objects.equals(key, key())) l.onPicks(all);
                 });
@@ -478,6 +484,7 @@ final class Trending {
                 Thread.currentThread().interrupt();
             } finally {
                 main.post(() -> {
+                    if (worker.isShutdown()) return;
                     running = false;
                     if (appsRevision != revision) {
                         prefs.edit().remove("ok_at").remove("try_at").apply();

@@ -25,7 +25,32 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29)
 public class SetupChecklistTest {
+    static void installListingsPermission() {
+        android.content.pm.PermissionInfo info = new android.content.pm.PermissionInfo();
+        info.name = "android.permission.READ_TV_LISTINGS";
+        info.packageName = "com.android.providers.tv";
+        info.protectionLevel = android.content.pm.PermissionInfo.PROTECTION_DANGEROUS;
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).addPermissionInfo(info);
+    }
+
+    @Test public void unavailableTvListingsDoesNotBlockCompletionOrLeaveANumberingGap() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        try {
+            HomeActivity activity = controller.get();
+            call(activity, "openFinishSetup", new Class[]{});
+            List<String> rows = menuLabels(activity);
+            assertFalse(rows.stream().anyMatch(label -> label.contains("Read TV listings")));
+            assertTrue(rows.contains("2. Notification access"));
+            assertTrue(rows.contains("3. Set up Aerial Views"));
+            assertEquals(3, call(activity, "setupStepCount", new Class[]{}));
+            assertNull(Shadows.shadowOf(activity).getLastRequestedPermission());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
     @Test public void firstLaunchShowsChecklistAndRequestsPermissionsOnlyOnSelection() throws Exception {
+        installListingsPermission();
         String watchNext = "android.permission.READ_TV_LISTINGS";
         var app = RuntimeEnvironment.getApplication();
         HomeOptions.prefs(app).edit().clear().commit();
@@ -62,6 +87,7 @@ public class SetupChecklistTest {
     }
 
     @Test public void alreadyDefaultOnFreshInstallStillOpensTheChecklist() throws Exception {
+        installListingsPermission();
         var app = RuntimeEnvironment.getApplication();
         var packages = app.getPackageManager();
         var component = new ComponentName(app, HomeActivity.class);
@@ -95,6 +121,7 @@ public class SetupChecklistTest {
     }
 
     @Test public void quickSettingsUsesListenerGrantAndEnabledAerialForProgress() throws Exception {
+        installListingsPermission();
         var controller = Robolectric.buildActivity(HomeActivity.class).setup();
         try {
             HomeActivity activity = controller.get();

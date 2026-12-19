@@ -99,7 +99,14 @@ final class Sleep {
     }
 
     private static void exact(AlarmManager am, long at, PendingIntent pi) {
-        if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-        else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                return;
+            }
+        } catch (SecurityException revoked) {
+            // Exact alarm access can change between the capability check and scheduling.
+        }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
     }
 }

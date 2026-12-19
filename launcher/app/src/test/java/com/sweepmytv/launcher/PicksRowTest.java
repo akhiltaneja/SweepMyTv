@@ -22,6 +22,42 @@ import org.robolectric.annotation.GraphicsMode;
 @Config(sdk=29, qualifiers="w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PicksRowTest {
+    @Test public void longShelfReusesSlotsAcrossWrapReversalAndTabJumps() {
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        PicksRow row = new PicksRow(activity, null);
+        int capacity = PicksRow.windowSize(960, PicksRow.SMALL_W);
+        int titles = 113;
+        row.setWindowedItems(titles, 112, capacity, index -> {
+            View view = new View(activity);
+            view.setTag(index);
+            return view;
+        }, View::setTag);
+        int width = activity.getResources().getDisplayMetrics().widthPixels;
+        row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        row.layout(0, 0, width, row.getMeasuredHeight());
+        List<View> original = new ArrayList<>();
+        for (int i = 0; i < capacity; i++) original.add(row.getChildAt(i));
+        int anchor = 112;
+        for (int i = 0; i < titles * 2; i++) {
+            int direction = i % 9 < 6 ? 1 : -1;
+            anchor = Math.floorMod(anchor + direction, titles);
+            row.setAnchor(anchor, true, direction);
+            assertEquals(anchor, row.anchorItem().getTag());
+            for (int frame = 0; frame < 3; frame++) row.advance(1f / 60);
+            assertFilled(row, activity.getResources().getDisplayMetrics().density);
+        }
+        for (int jump : new int[]{61, 112, 0}) {
+            row.setAnchor(jump, false);
+            assertEquals(jump, row.anchorItem().getTag());
+            for (int i = 0; i < capacity; i++) {
+                assertSame(original.get(i), row.getChildAt(i));
+                assertEquals(row.titleAtSlot(i), row.getChildAt(i).getTag());
+            }
+        }
+        assertEquals(capacity, row.getChildCount());
+    }
+
     @Test public void shortAndFullReelsHaveNoBlankTailBeforeOrDuringEitherBoundary() {
         for (int titles : new int[]{2,3,12}) for (boolean expanded : new boolean[]{false,true}) {
             var controller=Robolectric.buildActivity(Activity.class).setup();
@@ -97,6 +133,8 @@ public class PicksRowTest {
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         row.layout(0, 0, width, height);
 
+        row.setAnchor(0, false);
+        assertFalse("Entering a settled shelf preserves its layout", row.isLayoutRequested());
         int firstX = first.getLeft(), secondX = second.getLeft();
         row.setAnchor(1, false, 1);
         row.setAnchor(2, false, 1);

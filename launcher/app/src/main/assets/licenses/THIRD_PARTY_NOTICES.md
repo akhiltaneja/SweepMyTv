@@ -4,6 +4,8 @@ Parts of the title row and media-session listener include code from [Talkies by 
 
 The verified Home handover and launcher recovery in `launcher/setup-tv.py` adapt the approach in [CleanYourTV v3.5.0](https://github.com/Gathin23/cleanyourtv/blob/v3.5.0/launcher/build-and-install.sh). Copyright (c) 2026 Gathin, under the MIT license below.
 
+The wallpaper colour-space handling and background artwork cache trimming adapt CleanYourTV v3.7.0’s WallpaperPlayer, MainActivity and MemoryTrimPolicy, under the same MIT license.
+
 The Control Center (`Sleep.java`, `SleepService.java`, `res/xml/sleep_service.xml`, `res/drawable/ic_cc.xml` and the Control Center code in `HomeActivity.java`) is adapted from
 tv-vibehack's launcher, branch `pr/control-center` (https://github.com/samdegan2311/tv-vibehack/tree/pr/control-center), under this license:
 
@@ -72,7 +74,7 @@ SOFTWARE.
 
 ---
 
-`SpeedTest.java` is adapted from Matinee (https://github.com/Jarvis322/matinee, `system/SpeedTest.kt`); the HDMI-CEC device names in Inputs and the Play Store update bell follow its approach. Under this license:
+`SpeedTest.java` is adapted from Matinee (https://github.com/Jarvis322/matinee, `system/SpeedTest.kt`); the HDMI-CEC device names in Inputs and the Play Store update bell follow its approach. Background memory reads and the TV listings capability check follow Matinee v1.6.28. Under this license:
 
 ```
 MIT License

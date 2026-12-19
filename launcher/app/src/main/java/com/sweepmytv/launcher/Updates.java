@@ -40,6 +40,13 @@ final class Updates {
     /** Called on the main thread whenever the list changes. */
     static void setListener(Runnable r) { listener = r; }
 
+    static void clearListener(Runnable r) { if (listener == r) listener = null; }
+
+    static boolean relevant(StatusBarNotification sbn) {
+        return sbn != null && (PLAY_STORE.equals(sbn.getPackageName()) ||
+                ("com.android.shell".equals(sbn.getPackageName()) && TEST_TAG.equals(sbn.getTag())));
+    }
+
     static void update(StatusBarNotification[] active) {
         List<Item> out = new ArrayList<>();
         if (active != null) {

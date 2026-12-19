@@ -81,9 +81,11 @@ public class PerformanceTest {
         parent.measure(w,h);parent.layout(0,0,1920,1080);Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32));parent.requests=0;
         row.setAnchor(1,true);Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32));
         assertEquals(0,parent.requests);assertEquals(1,row.anchor());
-        assertTrue(row.getChildAt(0).getWidth()<880);assertTrue(row.getChildAt(1).getWidth()>268);
+        int portraitWidth = row.getChildAt(0).getWidth();
+        assertTrue(portraitWidth > 0 && portraitWidth < row.getChildAt(0).getHeight());
+        assertEquals(portraitWidth, row.getChildAt(1).getWidth());
         // A rebuild during a spring cancels the old callback; the new children have correct initial bounds.
         row.setItems(Arrays.asList(new View(app)),0);parent.measure(w,h);parent.layout(0,0,1920,1080);
-        assertEquals(880,row.getChildAt(0).getWidth());
+        assertEquals(portraitWidth,row.getChildAt(0).getWidth());
     }
 }

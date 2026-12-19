@@ -34,7 +34,7 @@ final class Channels {
      * general default, so their rows don't change under them. New installs start from the browsable rows instead.
      */
     private static final String[] FIRST_SHOWN = {"in.startv.hotstar|Top Picks For You",
-            "com.netflix.ninja|Netflix", "com.google.android.youtube.tv|Recommended for you"};
+            "com.google.android.youtube.tv|Recommended for you"};
 
     static final class Channel {
         String key, pkg, name, title;
@@ -60,8 +60,11 @@ final class Channels {
                 if (!TvContract.Channels.TYPE_PREVIEW.equals(cur.getString(3))) continue;
                 String pkg = cur.getString(1), name = cur.getString(2);
                 if (pkg == null || name == null || pm.getLeanbackLaunchIntentForPackage(pkg) == null) continue;
-                // Sweep already provides the Prime Video Recommendations row.
-                if (PRIME_VIDEO.equals(pkg) && "Prime Video".equalsIgnoreCase(name.trim())) continue;
+                // These publisher shelves duplicate content on Home, including on existing installations.
+                String title = name.trim();
+                if ((PRIME_VIDEO.equals(pkg) && "Prime Video".equalsIgnoreCase(title))
+                        || ("com.netflix.ninja".equals(pkg) && "Netflix".equalsIgnoreCase(title))
+                        || (AppleResumeCache.PACKAGE.equals(pkg) && "Apple Original Shows and Movies".equalsIgnoreCase(title))) continue;
                 long id = cur.getLong(0);
                 int count = count(c, id);
                 if (count == 0) continue;

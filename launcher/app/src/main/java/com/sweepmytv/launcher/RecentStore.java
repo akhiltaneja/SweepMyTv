@@ -28,13 +28,76 @@ final class RecentStore {
 
     private static File dir(Context c) { return new File(c.getExternalFilesDir(null), "recent"); }
 
+    // At most one queued save per title and one list's worth of pending work.
+    private static final java.util.concurrent.ThreadPoolExecutor writer =
+            new java.util.concurrent.ThreadPoolExecutor(0, 1, 15, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.ArrayBlockingQueue<>(MAX),
+                    task -> new Thread(task, "recent-writer"));
+    private static final java.util.Map<String, Save> pending = new java.util.HashMap<>();
+
     static synchronized void record(Context c, String pkg, String title, String subtitle, Bitmap art) {
+        String id = Integer.toHexString((pkg + "\n" + title).hashCode());
+        cancel(id);
+        if (writer.getQueue().remainingCapacity() == 0) {
+            Runnable oldest = writer.getQueue().poll();
+            if (oldest instanceof Save save) pending.remove(save.id);
+        }
+        Save save = new Save(c.getApplicationContext(), id, pkg, title, subtitle, art, System.currentTimeMillis());
+        pending.put(id, save);
+        writer.execute(save);
+    }
+
+    private static void cancel(String id) {
+        Save previous = pending.remove(id);
+        if (previous != null) writer.remove(previous);
+    }
+
+    private record Save(Context app, String id, String pkg, String title, String subtitle,
+                        Bitmap art, long at) implements Runnable {
+        @Override public void run() {
+            // Encode outside the store lock so reads and deletes never wait on JPEG compression.
+            byte[] image = encode(art, 85);
+            synchronized (RecentStore.class) {
+                if (pending.get(id) != this) return;
+                pending.remove(id);
+                commit(app, id, pkg, title, subtitle, image, at);
+            }
+        }
+    }
+
+    private static byte[] encode(Bitmap art, int quality) {
+        if (art == null || art.isRecycled()) return null;
+        Bitmap small = null;
+        try {
+            int longest = Math.max(art.getWidth(), art.getHeight());
+            if (longest > 1280) {
+                float scale = 1280f / longest;
+                small = Bitmap.createScaledBitmap(art, Math.max(1, Math.round(art.getWidth() * scale)),
+                        Math.max(1, Math.round(art.getHeight() * scale)), true);
+            }
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            return (small == null ? art : small).compress(Bitmap.CompressFormat.JPEG, quality, bytes)
+                    ? bytes.toByteArray() : null;
+        } catch (RuntimeException unavailable) {
+            Log.w(TAG, "Session artwork unavailable");
+            return null;
+        } finally {
+            if (small != null && small != art) small.recycle();
+        }
+    }
+
+    private static void saveImage(File dir, String name, byte[] bytes) throws java.io.IOException {
+        File tmp = new File(dir, name + ".tmp");
+        try (OutputStream out = new FileOutputStream(tmp)) { out.write(bytes); }
+        if (!tmp.renameTo(new File(dir, name))) throw new java.io.IOException("Cannot replace recent image");
+    }
+
+    private static void commit(Context c, String id, String pkg, String title, String subtitle, byte[] art, long at) {
         try {
             File dir = dir(c);
             if (!dir.isDirectory() && !dir.mkdirs()) return;
             JSONArray old = read(c);
             JSONArray out = new JSONArray();
-            String id = Integer.toHexString((pkg + "\n" + title).hashCode());
             String image = "";
             JSONObject before = null;
             for (int i = 0; i < old.length(); i++) if (old.getJSONObject(i).getString("id").equals(id)) before = old.getJSONObject(i);
@@ -42,14 +105,13 @@ final class RecentStore {
             if (hd) {
                 image = id + ".jpg";  // already has the sharp thumbnail: keep it
             } else if (art != null) {
-                // Up to 1280 px: it can fill the large card (about 1040 px on screen).
-                Bitmap small = art.getWidth() > 1280
-                        ? Bitmap.createScaledBitmap(art, 1280, Math.max(1, art.getHeight() * 1280 / art.getWidth()), true) : art;
                 image = id + ".jpg";
-                try (OutputStream o = new FileOutputStream(new File(dir, image))) { small.compress(Bitmap.CompressFormat.JPEG, 85, o); }
+                saveImage(dir, image, art);
+            } else if (before != null) {
+                image = before.optString("image");
             }
             JSONObject entry = new JSONObject().put("id", id).put("pkg", pkg).put("title", title).put("subtitle", subtitle)
-                    .put("at", System.currentTimeMillis()).put("image", image);
+                    .put("at", at).put("image", image);
             if (hd) entry.put("hd", true);
             out.put(entry);
             for (int i = 0; i < old.length() && out.length() < MAX; i++) {
@@ -98,25 +160,21 @@ final class RecentStore {
                         continue;
                     }
                     String id = o.getString("id"), image = id + ".jpg";
+                    byte[] encoded = encode(b, 88);
                     synchronized (RecentStore.class) {
-                        if (b != null) {
-                            Bitmap s = b.getWidth() > 1280
-                                    ? Bitmap.createScaledBitmap(b, 1280, Math.max(1, b.getHeight() * 1280 / b.getWidth()), true) : b;
-                            try (OutputStream out = new FileOutputStream(new File(dir(app), image))) {
-                                s.compress(Bitmap.CompressFormat.JPEG, 88, out);
-                            }
-                        }
-                        // Mark it in the current file (it may have changed meanwhile).
                         JSONArray now = read(app);
                         for (int j = 0; j < now.length(); j++) {
                             JSONObject e = now.getJSONObject(j);
-                            if (!e.getString("id").equals(id)) continue;
-                            if (b != null) e.put("hd", true).put("image", image);
-                            else e.put("hdTried", System.currentTimeMillis());
+                            if (!e.getString("id").equals(id) || e.optLong("at") != o.optLong("at")) continue;
+                            if (encoded != null) {
+                                saveImage(dir(app), image, encoded);
+                                e.put("hd", true).put("image", image);
+                                changed = true;
+                            } else e.put("hdTried", System.currentTimeMillis());
+                            write(app, now);
+                            break;
                         }
-                        write(app, now);
                     }
-                    changed |= b != null;
                 }
             } catch (Exception e) {
                 Log.w(TAG, "Artwork upgrade failed: " + e);
@@ -137,6 +195,7 @@ final class RecentStore {
     static synchronized void remove(Context c, String pkg, String title) {
         try {
             String id = Integer.toHexString((pkg + "\n" + title).hashCode());
+            cancel(id);
             JSONArray a = read(c), out = new JSONArray();
             for (int i = 0; i < a.length(); i++) if (!a.getJSONObject(i).getString("id").equals(id)) out.put(a.getJSONObject(i));
             write(c, out);
@@ -186,6 +245,8 @@ final class RecentStore {
     }
 
     static synchronized void clear(Context c) {
+        pending.clear();
+        writer.getQueue().clear();
         File[] files = dir(c).listFiles();
         if (files != null) for (File f : files) f.delete();
     }

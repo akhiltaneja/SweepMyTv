@@ -95,6 +95,32 @@ public class CardArtworkTest {
             images.clear(root);assertNull(second.getDrawable());
         } finally {controller.pause().stop().destroy();}
     }
+    @Test public void suspendedHomeReleasesPostersOnlyUnderPressureAndRestoresBindings() throws Exception {
+        var controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        Activity activity = controller.get();
+        ImageView view = new ImageView(activity);
+        activity.setContentView(view);
+        view.layout(0, 0, 200, 300);
+        try (CardArtwork images = new CardArtwork()) {
+            images.bind(view, image(Color.RED), 200, 300, false, true);
+            images.refreshVisible();
+            flush(images);
+            assertNotNull(view.getDrawable());
+            images.suspend();
+            assertNotNull(view.getDrawable());
+            images.releaseCachedBitmaps();
+            images.refreshVisible();
+            flush(images);
+            assertNull(view.getDrawable());
+            images.resume();
+            images.refreshVisible();
+            flush(images);
+            assertEquals(Color.RED, ((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(1, 1));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
     @Test public void replacementAndClearPreventOldWorkFromRebindingTheCard() throws Exception {
         var controller=Robolectric.buildActivity(Activity.class).setup().visible();
         Activity activity=controller.get();ImageView view=new ImageView(activity);activity.setContentView(view);
@@ -108,5 +134,37 @@ public class CardArtworkTest {
             assertEquals(Color.BLUE,((BitmapDrawable)view.getDrawable()).getBitmap().getPixel(20,20));
             images.clear(view);flush(images);assertNull(view.getDrawable());assertNull(view.getTag(R.id.img_state));
         } finally {release.countDown();controller.pause().stop().destroy();}
+    }
+
+    @Test public void titleStaysVisibleUntilTheReplacementImageActuallyDecodes() throws Exception {
+        var controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        Activity activity = controller.get();
+        FrameLayout root = new FrameLayout(activity);
+        ImageView image = new ImageView(activity);
+        android.widget.TextView title = new android.widget.TextView(activity);
+        title.setText("A title with a corrupt poster");
+        root.addView(image, new FrameLayout.LayoutParams(200, 300));
+        root.addView(title, new FrameLayout.LayoutParams(200, 300));
+        activity.setContentView(root);
+        root.layout(0, 0, 960, 540);
+        image.layout(0, 0, 200, 300);
+        try (CardArtwork artwork = new CardArtwork()) {
+            File missing = image(Color.RED);
+            artwork.bind(image, missing, 200, 300, false, true, true, null, title);
+            assertTrue(missing.delete());
+            artwork.refreshVisible();
+            flush(artwork);
+            assertNull(image.getDrawable());
+            assertEquals(android.view.View.VISIBLE, title.getVisibility());
+
+            artwork.bind(image, image(Color.BLUE), 200, 300, false, true, true, null, title);
+            assertEquals(android.view.View.VISIBLE, title.getVisibility());
+            artwork.refreshVisible();
+            flush(artwork);
+            assertNotNull(image.getDrawable());
+            assertEquals(android.view.View.INVISIBLE, title.getVisibility());
+        } finally {
+            controller.pause().stop().destroy();
+        }
     }
 }

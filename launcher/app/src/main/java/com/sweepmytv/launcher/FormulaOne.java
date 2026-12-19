@@ -434,7 +434,13 @@ final class FormulaOne {
         long retry = raw.optBoolean(key + "_error") ? 5 * MINUTE : Math.min(interval, 5 * MINUTE);
         return (at <= 0 || now < at || now - at >= interval) && (attempt <= 0 || now < attempt || now - attempt >= retry);
     }
+    void close() {
+        worker.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+    }
+
     void refreshIfStale(Listener listener) {
+        if (worker.isShutdown()) return;
         if (running) return;
         long now = System.currentTimeMillis();
         Map<String, String> sources = new LinkedHashMap<>();
@@ -473,7 +479,7 @@ final class FormulaOne {
                 try (FileOutputStream stream = new FileOutputStream(tmp)) { stream.write(out.toString().getBytes(StandardCharsets.UTF_8)); }
                 if (!tmp.renameTo(cache)) throw new java.io.IOException("Cannot save F1 cache");
                 State next = new State(out);
-                main.post(() -> { state = next; running = false; listener.onState(next); });
+                main.post(() -> { if (worker.isShutdown()) return; state = next; running = false; listener.onState(next); });
             } catch (Exception e) { main.post(() -> running = false); }
         });
     }

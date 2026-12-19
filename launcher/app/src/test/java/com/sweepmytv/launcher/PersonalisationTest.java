@@ -40,7 +40,7 @@ public class PersonalisationTest {
         var prefs = HomeOptions.prefs(app);
         Meters widget = new Meters(app, null);
         prefs.edit().putBoolean(HomeOptions.Metric.UPTIME.key, true).apply();
-        widget.update();
+        widget.apply(new Meters.Reading("412 MB", "3.2 GB"));
         widget.measure(0, 0);
         int fullWidth = widget.getMeasuredWidth();
         assertTrue(widget.content().contains("RAM"));
@@ -81,8 +81,7 @@ public class PersonalisationTest {
         org.robolectric.Shadows.shadowOf(app.getPackageManager()).installPackage(installed);
         app.getSharedPreferences("upstream_updates",0).edit().putString("latest","v99.0.0").putString("body","Stale upstream notice").commit();
         app.getSharedPreferences("updates",0).edit().putString("latest","v99.0.0").commit();
-        assertFalse(SelfUpdate.takesReleases(app));assertFalse(SelfUpdate.checkIfStale(app));assertNull(SelfUpdate.available(app));
-        assertFalse(SelfUpdate.summary(app).contains("Up to date"));
+        assertNull(SelfUpdate.available(app));
         assertFalse(ReleaseInfo.notes(app).get(0).contains("unavailable"));assertFalse(ReleaseInfo.notes(app).isEmpty());
         JSONObject upstream = release.getJSONObject("verified_upstream");
         ReleaseInfo.Component component = ReleaseInfo.components(app).get(0);

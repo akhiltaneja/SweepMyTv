@@ -1,14 +1,13 @@
 # One Sweep TV release
 
-**System → Updates** shows the installed Sweep TV version and checks public
-Sweep TV release metadata on demand. Release notes and included components
-are under **System → About**. Play Store updates for other apps remain separate
-from launcher maintenance.
+From .206, Home checks official Sweep TV releases at most once every six hours
+after a successful check. The bell and **Settings → System** offer verified
+updates. Android 12 and later expose an opt-in automatic install switch.
+Android controls install-source access and any installer confirmation. Earlier
+public builds need one manual upgrade to receive this flow.
 
 Upstream checks, source review, integration and tests happen on the maintenance
-computer. Applicable changes ship together as one signed Sweep TV APK and one
-release note. Installation of managed builds continues from the maintenance
-computer. The TV checks only Sweep TV's own GitHub releases.
+computer. Compatible changes ship in the signed Sweep TV package.
 
 `app/src/main/assets/sweep-release.json` is the bundled release record. Keep its
 version and version code equal to `app/build.gradle`. Its notes describe the
@@ -1049,3 +1048,107 @@ The signed build passed lint, 32 targeted Android tests, and the online prefligh
 Rechecked CleanYourTV v3.6.0 at `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Home defers applying background row changes while the user navigates and avoids replaying a backlog of vertical arrow events. Artwork visibility checks run together before the next frame. The local digest records the Home changes, including the two preserved network-manager lookups. Both upstream pins carry forward.
 
 The signed build passed release lint, 12 focused Android tests and the online preflight, including 11 upstream gate tests. The two navigation regressions failed on the .195 source and passed with the fix. Two other Home preview tests failed in both runs. Installed .196 over .194 on the living-room Xiaomi and reached the same section after eight Down presses. Across three runs per build, median 90th-percentile frame time was 20 ms on .194 and 18 ms on .196. The first .196 run reached 30 ms, so the runs do not establish a consistent improvement in frame timing. The app identity, Home choice, configured services, existing app-op entries and TMDB key state carried over.
+
+## 1.3.0-sweep.197 · 10 December 2026
+
+Reviewed CleanYourTV v3.7.0 at `e48b61303a96f5b1af30b9b879355d3d8863c72a`
+against v3.6.0. ServiceRepair is identical. The application-context network
+lookup still matches. The installer changes for alternate package names and
+stock-launcher disabling do not apply to Sweep TV's in-place update.
+Adapted WallpaperPlayer's sRGB decode and the stopped-Home pressure check
+in MainActivity/MemoryTrimPolicy to Sweep TV's wallpaper and thumbnail cache.
+The user's visible posters, Home choices and remote settings are preserved.
+The immediate vertical focus transition is specific to Sweep TV.
+Talkies v1.3.0 still resolves to `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`,
+the previously reviewed source for the media-session and title-row adaptations.
+
+The .198 device test uses the same CleanYourTV and Talkies pins. It additionally skips full-screen artwork glow fades on vertical moves and retains poster placeholder layout during loading.
+
+Sweep TV .199 rechecked CleanYourTV v3.7.0 (e48b61303a96f5b1af30b9b879355d3d8863c72a) and Talkies v1.3.0 (7559a35fdc8eeb973e60fd8e5e992a5994dd858a). Both resolve to the previously reviewed source. This release restores bounded-duration, interruptible Sweep TV Home transitions.
+
+Sweep TV .200 rechecked stable CleanYourTV v3.7.0 at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. The reviewed upstream sources are unchanged. This Sweep-specific update limits off-screen shelf rendering, avoids redundant reel layout, prepares poster textures and removes the two publisher shelves identified on the Xiaomi.
+
+Sweep TV .201 uses the verified CleanYourTV v3.7.0 source at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both stable releases match the existing review. Sweep-specific change: Opaque posters cover the card in one pass. Missing and transparent artwork retains the theme background.
+
+Sweep TV .202 uses the verified CleanYourTV v3.7.0 source at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both stable releases match the existing review. Sweep-specific change: Long poster shelves reuse a screenful of cards and a small navigation buffer while keeping every title accessible.
+
+Sweep TV .203 uses the verified CleanYourTV v3.7.0 source at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both stable releases match the existing review. Sweep-specific change: Shelf animation repositions already-bound cards. Rating and provider badges are reused as new titles enter the buffer.
+
+Sweep TV .204 uses the verified CleanYourTV v3.7.0 source at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both stable releases match the existing review. Sweep-specific change: Home content now glides into place when returning from an app. You can navigate immediately.
+
+Sweep TV .205 uses the verified CleanYourTV v3.7.0 source at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both stable releases match the existing review. Sweep-specific change: Returning Home starts a more visible upward glide after the launcher window gains focus.
+
+Sweep TV .206 uses the verified CleanYourTV v3.7.0 source at `e48b61303a96f5b1af30b9b879355d3d8863c72a` and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Both stable releases match the existing review. Sweep-specific change: Sweep TV checks for official updates on Home. Install from the bell or System settings. Compatible TVs can opt into automatic updates.
+
+The .206 companion review covered Free My TV v2.0.0 (`eb943afe`, Spring and
+phone setup), Matinee v1.6.25 (`07a9e892`, speed test and update bell), Luma
+v2.8.1 (`25d6c828`, devices), GlassLauncher v2.3 (`144851f9`, tile artwork)
+and tv-vibehack's control-center branch (`da480b10`). The new installer uses
+Android PackageInstaller and Sweep TV's official release metadata. GlassLauncher's
+high-density icon approach is already present. Sweep now keeps unaffected app
+artwork when packages change. Aerial Views 1.9.1 (`0baa5ac8`) contains its own
+DreamService and updater fixes and remains independently distributed.
+
+## .207 • 19 December 2026
+
+CleanYourTV stable v3.7.0 at `e48b61303a96f5b1af30b9b879355d3d8863c72a`
+and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a` remain
+at the reviewed revisions. Retained service recovery, Home handover, the
+network application context, portrait rendering and playback integration.
+CleanYourTV examples for MOOQ0, MOOQ2 and MOOQ3 are comparison material.
+No exact MOOQ1 profile was found. No cleanup or key changes were imported.
+
+Matinee v1.6.28 at `ebe93e482138b36167e0decc12e15495659fa8a4` follows
+v1.6.25. Adapted the off-main memory query from
+`10f573a1d4003fb9d89e6952f62fd6147f2028d3` and permission availability
+from `0f6180fa42af1524015a488aa77b9c2aee6ea93c`. WatchNext already trims
+titles and omits repeated episode names as in `6c4bda570ddc9a6d9b64a77abe7c2fe561229817`.
+Retained the existing speed test, HDMI device names and update flow.
+
+Other reviewed pins remain unchanged. Luma v2.8.1 (HDMI) `25d6c82810b6f6832fc7c139d7ddeb0dfe8671f0`,
+GlassLauncher v2.3 (tiles) `144851f9f28fd823897aff17da8424396d54410c`,
+Free My TV v2.0.0 (springs and phone setup) `eb943afe0b713b2b947c096ee1e7ff0ee0430a40`,
+tv-vibehack pr/control-center (sleep timer) `da480b1011f239b887902a6a2565a79372c40bcd`.
+The alarm fallback is local. Aerial Views 1.9.1 `0baa5ac8a3afcb788c0b5d477063828f3415c432`
+remains independent. Twemoji v17.0.3 `b6b55fef1e8636b540a6d016a4729ca8cdf2e60b`
+is an artwork reference. No new artwork was imported.
+
+## .208 • 19 December 2026
+
+Rechecked CleanYourTV v3.7.0 at `e48b61303a96f5b1af30b9b879355d3d8863c72a`
+and Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a` for
+Home lifecycle, poster loading and cache management. The companion releases
+and control-center branch reviewed above remain unchanged. The suspend,
+pressure trim and visible poster rebind changes are local to Sweep TV.
+No new shared components, services, device profiles or artwork were added.
+
+## .209 • 19 December 2026
+
+The online source check confirmed CleanYourTV v3.7.0 at
+`e48b61303a96f5b1af30b9b879355d3d8863c72a`. Rechecked the verified Home
+handover, network context and service recovery adaptation. No stock package
+changes are bundled. Talkies stable v1.3.0 is still
+`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`. Reviewed session capture,
+Home and row preparation. Its main branch at
+`ec7b1d089465989a0d8f7490f7458798a9d3a1fe` has five additional changes
+around Recents cards, double Home, clock, menu application and remote power.
+These are outside the stable pin. Delaying single Home to distinguish a double
+press and adding heavier Recents artwork would change Sweep's interaction
+and memory tradeoffs. Kept the existing gestures, portrait shelves and dock.
+
+Matinee v1.6.28, Luma v2.8.1, Free My TV v2.0.0, GlassLauncher v2.3,
+Aerial Views 1.9.1 and tv-vibehack pr/control-center
+`da480b1011f239b887902a6a2565a79372c40bcd` remain at the .207 review
+revisions. No screensaver integration or shared artwork changes. The
+adaptive poster budget, queued session saves, shelf coordinator and setup
+state checks are local changes. Retained all existing licenses.
+
+## .210 • 19 December 2026
+
+Repeat checks verified CleanYourTV v3.7.0
+`e48b61303a96f5b1af30b9b879355d3d8863c72a`, Talkies v1.3.0
+`7559a35fdc8eeb973e60fd8e5e992a5994dd858a`, Talkies main
+`ec7b1d089465989a0d8f7490f7458798a9d3a1fe` and the companion versions
+listed in .209. Reviewed the Home activity launch path, Home handover and
+helper. The two-task fix is specific to Sweep running first as an app and
+then as Android Home. There are no new upstream imports or device rules.

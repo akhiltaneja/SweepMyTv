@@ -63,7 +63,13 @@ final class Weather {
         if (prefs.getLong("try_at", 0) > prefs.getLong("ok_at", 0)) prefs.edit().remove("try_at").apply();
     }
 
+    void close() {
+        worker.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+    }
+
     void refreshIfStale(Listener l) {
+        if (worker.isShutdown()) return;
         String area = area();
         if (area == null || running) return;
         long now = System.currentTimeMillis();
@@ -80,7 +86,7 @@ final class Weather {
                 String line = observe(where[0], where[1], area);
                 prefs.edit().putString("line", line).putString("weather_area",area).putString("unit", unit()).putLong("ok_at", System.currentTimeMillis()).apply();
                 Log.i(TAG, "Weather: " + line);
-                main.post(() -> l.onWeather(line));
+                main.post(() -> { if (!worker.isShutdown()) l.onWeather(line); });
             } catch (Exception e) {
                 Log.w(TAG, "Weather failed: " + e.getClass().getSimpleName() + " " + e.getMessage());
             } finally {

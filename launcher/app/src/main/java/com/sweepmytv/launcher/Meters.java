@@ -1,6 +1,5 @@
 package com.sweepmytv.launcher;
 
-import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -35,25 +34,40 @@ public class Meters extends View {
         invalidate();
     }
 
-    void update() {
-        Context context = getContext();
+    // Only the UI thread changes labels and dimensions. The worker never touches a View.
+    record Reading(String ram, String storage) {}
+    private Reading reading = new Reading("—", "—");
+
+    static long freeBytes(Context context) {
+        return ArtworkBudget.read(context).available();
+    }
+
+    static Reading read(Context context, ArtworkBudget budget) {
         SharedPreferences prefs = HomeOptions.prefs(context);
-        labels.clear();
-        values.clear();
-        if (HomeOptions.Metric.RAM.shown(prefs)) {
-            ActivityManager manager = context.getSystemService(ActivityManager.class);
-            if (manager != null) {
-                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-                manager.getMemoryInfo(info);
-                add("RAM", capacity(info.availMem));
-            }
-        }
+        long ram = budget == null ? -1 : budget.available();
+        String storage = "—";
         if (HomeOptions.Metric.STORAGE.shown(prefs)) {
             try {
                 long bytes = new StatFs(Environment.getDataDirectory().getPath()).getAvailableBytes();
-                add("Storage", String.format(Locale.getDefault(), bytes < 1e9 ? "%.2f GB" : "%.1f GB", bytes / 1e9));
-            } catch (RuntimeException ignored) { }
+                storage = String.format(Locale.getDefault(), bytes < 1e9 ? "%.2f GB" : "%.1f GB", bytes / 1e9);
+            } catch (RuntimeException unavailable) { /* Retain the placeholder. */ }
         }
+        return new Reading(ram < 0 ? "—" : capacity(ram), storage);
+    }
+
+    void apply(Reading fresh) {
+        reading = fresh;
+        update();
+    }
+
+    void update() {
+        SharedPreferences prefs = HomeOptions.prefs(getContext());
+        int oldWidth = contentWidth();
+        boolean wasEmpty = labels.isEmpty();
+        labels.clear();
+        values.clear();
+        if (HomeOptions.Metric.RAM.shown(prefs)) add("RAM", reading.ram());
+        if (HomeOptions.Metric.STORAGE.shown(prefs)) add("Storage", reading.storage());
         if (HomeOptions.Metric.UPTIME.shown(prefs)) {
             long minutes = SystemClock.elapsedRealtime() / 60_000;
             add("Uptime", minutes / 60 + "h " + minutes % 60 + "m");
@@ -63,7 +77,12 @@ public class Meters extends View {
             String label = labels.get(i);
             descriptions.add(label + " " + values.get(i) + ("Uptime".equals(label) ? "" : " free"));
         }
-        summary = String.join(", ", descriptions);
+        if (labels.isEmpty()) setVisibility(GONE);
+        else if (wasEmpty) setVisibility(VISIBLE); // The header owns rotation between populated cards.
+        if (oldWidth != contentWidth()) requestLayout();
+        String next = String.join(", ", descriptions);
+        if (summary.equals(next)) return;
+        summary = next;
         setContentDescription(summary);
         invalidate();
     }

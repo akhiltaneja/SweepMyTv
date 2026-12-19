@@ -13,6 +13,7 @@ final class F1Assets {
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap bitmap) { return bitmap.getAllocationByteCount(); }
     };
+    static void releaseCache() { CACHE.evictAll(); }
     static String normalize(String name) { return Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""); }
     static String surname(String name) { String[] words = name.trim().split("\\s+"); String last = words.length == 0 ? name : words[words.length - 1]; return last.isEmpty() ? last : last.substring(0,1).toUpperCase(Locale.ROOT) + last.substring(1).toLowerCase(Locale.ROOT); }
     static String team(String name) {

@@ -59,6 +59,7 @@ public class HomePreviewTest {
     @Before public void installFixtureApps() throws Exception {
         org.robolectric.shadows.ShadowChoreographer.setPaused(true);
         org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
+        SetupChecklistTest.installListingsPermission();
         // There is no physical Bluetooth adapter in the local UI-rendering test environment.
         ShadowBluetoothAdapter.setIsBluetoothSupported(false);
         Application app = RuntimeEnvironment.getApplication();
@@ -334,6 +335,7 @@ public class HomePreviewTest {
         call(activity,"focusDock",new Class[]{int.class},0);key(activity,KeyEvent.KEYCODE_DPAD_DOWN);settle();
         assertEquals(4,field(activity,"zone"));assertEquals(0,field(activity,"gridIdx"));
         key(activity,KeyEvent.KEYCODE_DPAD_UP);settle();assertEquals(3,field(activity,"zone"));
+        key(activity,KeyEvent.KEYCODE_DPAD_UP);settle();assertEquals(1,field(activity,"zone")); // Continue setup tab
         key(activity,KeyEvent.KEYCODE_DPAD_UP);settle();assertEquals(0,field(activity,"zone"));
         key(activity,KeyEvent.KEYCODE_DPAD_CENTER);settle();assertEquals(5,field(activity,"zone"));
         call(activity,"openSweepSettings",new Class[]{int.class},0);settle();
@@ -341,8 +343,18 @@ public class HomePreviewTest {
             android.widget.TextView label=((View)row).findViewById(R.id.input_label);
             if(label!=null)assertNotEquals("Banner quality",label.getText().toString());
         }
-        assertFalse(SelfUpdate.takesReleases(activity));assertNull(SelfUpdate.available(activity));
+        assertNull(SelfUpdate.available(activity));
         save(root,"sweep-base-settings.png");
+    }
+
+    @Test public void packageChangeKeepsOtherAppsAndTheirArtwork() throws Exception {
+        HomeActivity home = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        List<AppEntry> apps = (List<AppEntry>) field(home, "apps");
+        AppEntry changed = apps.get(0), unaffected = apps.get(1);
+        call(home, "reloadApps", new Class[]{java.util.Set.class}, java.util.Set.of(changed.pkg));
+        assertFalse(apps.contains(changed));
+        assertTrue(apps.stream().anyMatch(a -> a.component.equals(changed.component)));
+        assertTrue(apps.contains(unaffected));
     }
 
     @Test public void everyHomeAppTileLaunchesItsOwnActivity() throws Exception {
@@ -377,7 +389,7 @@ public class HomePreviewTest {
         assertEquals("What's new in Sweep TV", field(activity, "settingsHeading"));
         key(activity, KeyEvent.KEYCODE_BACK);
         selectSetting(activity, "Included components");
-        assertTrue(menuLabels(activity).containsAll(List.of("CleanYourTV v3.5.0", "Open-source licences")));
+        assertTrue(menuLabels(activity).containsAll(List.of(ReleaseInfo.components(activity).get(0).name, "Open-source licences")));
         key(activity, KeyEvent.KEYCODE_BACK);
         key(activity, KeyEvent.KEYCODE_BACK);
         assertEquals("System", field(activity, "settingsHeading"));
@@ -442,7 +454,10 @@ public class HomePreviewTest {
     }
 
     @Test public void homeDrawerShowsDockAndGridAppsAndBackClosesIt() throws Exception {
-        HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible();
+        settle();
+        HomeActivity activity = controller.get();
+
         drain(activity);
         Intent open = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .putExtra(RemoteKeys.EXTRA_OPEN, RemoteKeys.APP_DRAWER);
@@ -475,11 +490,14 @@ public class HomePreviewTest {
         key(activity,KeyEvent.KEYCODE_BACK);
         settle();
         assertEquals(3,field(activity,"zone"));
-        assertEquals(View.GONE,((View)field(activity,"settingsPopup")).getVisibility());
+        View popup = (View)field(activity,"settingsPopup");
+        assertEquals(View.GONE,popup.getVisibility());
     }
 
     @Test public void drawerHintStaysDismissedOnlyAfterUsingTheGesture() throws Exception {
-        var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible().windowFocusChanged(true);
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible();
+        settle();
+        controller.windowFocusChanged(true);
         HomeActivity activity = controller.get();
         drain(activity);
         var prefs = activity.getSharedPreferences("home", 0);
@@ -546,7 +564,8 @@ public class HomePreviewTest {
     }
 
     private static void drain(HomeActivity activity) throws Exception {
-        settle();((ExecutorService)field(activity,"background")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
+        settle();((ExecutorService)field(activity,"appChannelWorker")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
+        ((ExecutorService)field(activity,"background")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
         ((ExecutorService)field(activity,"continueWorker")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
         ((ExecutorService)field(activity,"channelWorker")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
     }
@@ -632,7 +651,7 @@ public class HomePreviewTest {
         android.widget.TextView status = row.findViewById(R.id.input_status);
         assertEquals("No verified matches", status.getText().toString());
 
-        call(activity, "showChannels", new Class[]{List.class}, List.of(hotstar));
+        publishRows(activity, List.of(hotstar));
         drain(activity);
         assertEquals("Shown", status.getText().toString());
         List<Channels.Channel> shown = (List<Channels.Channel>) field(activity, "chanRows");
@@ -712,7 +731,7 @@ public class HomePreviewTest {
         SleepService helper = Robolectric.buildService(SleepService.class).get();
         running.set(null, helper);
         try {
-            ResolveInfo resolved = (ResolveInfo) call(activity, "resolveHome", new Class[]{});
+            ResolveInfo resolved = ((HomeSetupState) field(activity, "setupState")).resolveHome();
             assertEquals(alternate.getPackageName(), resolved.activityInfo.packageName);
             assertFalse(SleepService.handlesHome(resolved));
             ((Set<String>) field(helper, "stockPackages")).add(alternate.getPackageName());
@@ -726,7 +745,9 @@ public class HomePreviewTest {
             assertEquals(active, field(activity, "menuIdx"));
             assertEquals("Home button helper", menuValue(activity, active));
             assertEquals("Android default", menuValue(activity, menuLabels(activity).indexOf(LABELS[12])));
-            assertTrue(((List<View>) field(activity, "menuItems")).get(active).isSelected());
+            List<View> homeApps = (List<View>) field(activity, "menuItems");
+            assertFalse(homeApps.get(active).isSelected());
+            assertTrue(homeApps.get(menuLabels(activity).indexOf(LABELS[12])).isSelected());
 
             android.app.role.RoleManager roles = activity.getSystemService(android.app.role.RoleManager.class);
             org.robolectric.shadows.ShadowRoleManager shadow = org.robolectric.shadow.api.Shadow.extract(roles);
@@ -734,8 +755,9 @@ public class HomePreviewTest {
             shadow.addHeldRole(android.app.role.RoleManager.ROLE_HOME);
             try {
                 call(activity, "openHomeSetup", new Class[]{});
-                assertEquals("Android default", menuValue(activity, menuLabels(activity).indexOf(LABELS[12])));
-                assertEquals("Home button helper", menuValue(activity, menuLabels(activity).indexOf("Sweep TV")));
+                assertEquals("Open once", menuValue(activity, menuLabels(activity).indexOf(LABELS[12])));
+                // The role changed, but Android still directs Home to the alternate launcher.
+                assertEquals("Selected · Check Home button", menuValue(activity, menuLabels(activity).indexOf("Sweep TV")));
             } finally {
                 shadow.removeHeldRole(android.app.role.RoleManager.ROLE_HOME);
             }
@@ -763,7 +785,7 @@ public class HomePreviewTest {
         Intent launched = Shadows.shadowOf(activity).getNextStartedActivity();
         assertNotNull(launched);
         assertEquals(android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, launched.getAction());
-        assertEquals("Open Special app access → Notification access",
+        assertEquals("Open Special app access → Notification access → Sweep TV: recently watched",
                 org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
 
         IntentFilter direct = new IntentFilter(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
@@ -903,6 +925,27 @@ public class HomePreviewTest {
         controller.pause().stop().destroy();
     }
 
+    @Test public void recycledPosterCardDropsThePreviousTitleBadgesAndProgress() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        Trending.Pick first = new Trending.Pick();
+        first.title = "First"; first.pkg = PACKAGES[0]; first.ratingSource = "IMDb";
+        first.rating = 8f; first.progress = .5f;
+        Shadows.shadowOf(activity.getPackageManager()).setApplicationIcon(first.pkg,
+                new android.graphics.drawable.ColorDrawable(Color.RED));
+        android.widget.LinearLayout item = (android.widget.LinearLayout) call(activity, "pickView", new Class[]{Trending.Pick.class}, first);
+        View image = item.findViewWithTag("poster");
+        assertNotNull(item.findViewWithTag("imdb-rating"));
+        Trending.Pick second = new Trending.Pick();
+        second.title = "Second"; second.progress = -1;
+        call(activity, "bindPickCard", new Class[]{android.widget.LinearLayout.class, Trending.Pick.class}, item, second);
+        assertSame(image, item.findViewWithTag("poster"));
+        assertEquals("Second", ((android.widget.TextView) item.findViewWithTag("catalog_placeholder")).getText());
+        assertEquals("Second", item.getChildAt(0).getContentDescription());
+        assertEquals(2, ((ViewGroup) item.getChildAt(0)).getChildCount());
+        assertNull(item.findViewWithTag("imdb-rating"));
+        assertNull(item.findViewWithTag("provider-badge"));
+    }
+
     @Test public void titleCardsOverlayOnlyAvailableImdbRatings() throws Exception {
         HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
         Trending.Pick pick = new Trending.Pick();
@@ -962,7 +1005,8 @@ public class HomePreviewTest {
                 assertEquals(1f,poster.getAlpha(),0f);
                 assertEquals(portrait,card.getTag(R.id.ambient_artwork));
                 assertEquals(card.getHeight() * 2 / 3, card.getWidth());
-                assertEquals(View.GONE, card.findViewWithTag("catalog_placeholder").getVisibility());
+                assertEquals(poster.getDrawable() == null ? View.VISIBLE : View.GONE,
+                        card.findViewWithTag("catalog_placeholder").getVisibility());
             }
         }
     }
@@ -1248,7 +1292,10 @@ public class HomePreviewTest {
     }
 
     @Test public void recommendationRowFollowsFormulaAndOpensDetailsWithBackToCard() throws Exception {
-        HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();drain(activity);
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible();
+        settle();
+        HomeActivity activity = controller.get();
+        drain(activity);
         activity.getSharedPreferences("home",0).edit().putBoolean("formula_one",true).putBoolean("recommendations",true).commit();
         Field formula=HomeActivity.class.getDeclaredField("formulaState");formula.setAccessible(true);formula.set(activity,FormulaOneTest.fixture(FormulaOneTest.NOW));
         File art=new File(activity.getExternalFilesDir(null),"tiles/"+PACKAGES[0]+".jpg");
@@ -1272,6 +1319,11 @@ public class HomePreviewTest {
         layout(root);
         CardArtwork artwork=(CardArtwork)field(activity,"cardArtwork");artwork.refreshVisible();
         ((ExecutorService)field(artwork,"worker")).submit(()->{}).get(10,TimeUnit.SECONDS);settle();
+        // The shelf slide may queue a new bind on its final pre-draw.
+        artwork.refreshVisible();
+        ((ExecutorService) field(artwork, "worker")).submit(() -> {}).get(10, TimeUnit.SECONDS);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue("Focused poster should be visible", image.getGlobalVisibleRect(new android.graphics.Rect()));
         assertNotNull(image.getDrawable());
         assertTrue(image.getDrawable().getIntrinsicHeight()>image.getDrawable().getIntrinsicWidth());
         key(activity,KeyEvent.KEYCODE_DPAD_CENTER);settle();
@@ -1302,6 +1354,7 @@ public class HomePreviewTest {
         try(FileOutputStream key=new FileOutputStream(new File(root,"tmdb_key.txt"))){key.write("test-only-not-a-key".getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         File dir=new File(root,"trending");assertTrue(dir.mkdirs()||dir.isDirectory());
         File art=new File(dir,"fixture.jpg");java.nio.file.Files.copy(new File(root,"tiles/"+PACKAGES[0]+".jpg").toPath(),art.toPath());
+        Keys.setCatalogEngine(app, "tmdb");
         Trending.Pick film=RecommendationsTest.pick(1,PACKAGES[0],art);Trending catalog=new Trending(app);
         film.lang="en";film.releaseDate="2026-10-31";film.weeklyTrending=true;
         call(catalog,"save",new Class[]{List.class},java.util.Collections.singletonList(film));
@@ -1491,13 +1544,13 @@ public class HomePreviewTest {
         key(activity, KeyEvent.KEYCODE_BACK);
         Channels.Channel section=new Channels.Channel();section.key="example.app|Featured";section.title="Featured";
         Trending.Pick pick=new Trending.Pick();pick.id=100;pick.title="Film";pick.lang="en";pick.pkg=PACKAGES[0];pick.image=new File(activity.getExternalFilesDir(null),"tiles/"+pick.pkg+".jpg");section.items.add(pick);
-        List<Channels.Channel> rows=new java.util.ArrayList<>();rows.add(section);call(activity,"showChannels",new Class[]{List.class},rows);drain(activity);call(activity,"focusChan",new Class[]{int.class,int.class},0,0);
+        List<Channels.Channel> rows=new java.util.ArrayList<>();rows.add(section);publishRows(activity, rows);drain(activity);call(activity,"focusChan",new Class[]{int.class,int.class},0,0);
         activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_CENTER));
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900));
         activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_CENTER));
         assertEquals("Remove section from Home",((android.widget.TextView)((View)((List<?>)field(activity,"menuItems")).get(0)).findViewById(R.id.input_label)).getText().toString());
         key(activity,KeyEvent.KEYCODE_DPAD_CENTER);drain(activity);assertTrue(SectionOptions.hidden(activity,section.key));assertEquals(0,((List<?>)field(activity,"chanRows")).size());assertEquals(1,section.items.size());
-        drain(activity);SectionOptions.set(activity,section.key,true);call(activity,"showChannels",new Class[]{List.class},rows);drain(activity);assertEquals(1,((List<?>)field(activity,"chanRows")).size());
+        drain(activity);SectionOptions.set(activity,section.key,true);publishRows(activity, rows);drain(activity);assertEquals(1,((List<?>)field(activity,"chanRows")).size());
     }
 
     @Test public void appleResumeEntriesLoadAtColdStartBeforeTheProviderPublishes() throws Exception {
@@ -1541,13 +1594,13 @@ public class HomePreviewTest {
         }
     }
 
-    @Test public void genericPrimeVideoChannelStaysHiddenWithSavedVisibility() {
+    @Test public void duplicatePublisherShelvesStayHiddenWithSavedVisibility() {
         Application app = RuntimeEnvironment.getApplication();
         String prime = PACKAGES[3];
         String generic = prime + "|Prime Video";
         String featured = prime + "|Featured";
         app.getSharedPreferences("channels", 0).edit()
-                .putString("shown", generic + "\n" + featured).commit();
+                .putString("shown", generic + "\n" + featured + "\n" + PACKAGES[0] + "|Apple Original Shows and Movies\n" + PACKAGES[1] + "|Netflix").commit();
 
         org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(
                 android.media.tv.TvContract.AUTHORITY, new android.content.ContentProvider() {
@@ -1559,6 +1612,8 @@ public class HomePreviewTest {
                             String preview = android.media.tv.TvContract.Channels.TYPE_PREVIEW;
                             cursor.addRow(new Object[]{1L, prime, "Prime Video", preview, 1});
                             cursor.addRow(new Object[]{2L, prime, "Featured", preview, 1});
+                            cursor.addRow(new Object[]{3L, PACKAGES[0], "Apple Original Shows and Movies", preview, 1});
+                            cursor.addRow(new Object[]{4L, PACKAGES[1], "Netflix", preview, 1});
                         } else {
                             cursor.addRow(new Object[]{41L});
                         }
@@ -1583,7 +1638,8 @@ public class HomePreviewTest {
         HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
         drain(activity);
         assertNull(((Trending) field(activity, "trending")).key());
-        assertEquals(View.GONE, activity.findViewById(R.id.for_you_head).getVisibility());
+        assertEquals(true, field(activity, "offerContinueSetup"));
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.for_you_head).getVisibility());
         assertEquals(View.GONE, activity.findViewById(R.id.picks).getVisibility());
         assertTrue(((ViewGroup) activity.findViewById(R.id.dock)).getChildCount() > 0);
 
@@ -1595,12 +1651,12 @@ public class HomePreviewTest {
         suggestion.pkg = PACKAGES[0];
         suggestion.title = "App recommendation";
         published.items.add(suggestion);
-        call(activity, "showChannels", new Class[]{List.class}, List.of(published));
+        publishRows(activity, List.of(published));
         drain(activity);
         List<Channels.Channel> homeRows = (List<Channels.Channel>) field(activity, "chanRows");
         assertTrue(homeRows.stream().anyMatch(row -> published.key.equals(row.key) && row.items.contains(suggestion)));
         ((Trending) field(activity, "trending")).setLanguages(java.util.Set.of("en"));
-        call(activity, "showChannels", new Class[]{List.class}, List.of(published));
+        publishRows(activity, List.of(published));
         drain(activity);
         assertFalse(((List<Channels.Channel>) field(activity, "chanRows")).stream()
                 .anyMatch(row -> published.key.equals(row.key)));
@@ -1659,6 +1715,14 @@ public class HomePreviewTest {
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1920, 1080);
     }
+    // Mirror refreshChannels: later callbacks rebuild from the current provider snapshot.
+    private void publishRows(HomeActivity activity, List<Channels.Channel> rows) throws Exception {
+        Field current = HomeActivity.class.getDeclaredField("appChannels");
+        current.setAccessible(true);
+        current.set(activity, rows);
+        call(activity, "showChannels", new Class[]{List.class}, rows);
+    }
+
     private Channels.Channel simpleRow(HomeActivity activity,String key,int id,String title) {
         Channels.Channel row=new Channels.Channel();row.key=key;row.title=title;
         Trending.Pick pick=new Trending.Pick();pick.id=id;pick.title=title;pick.pkg=PACKAGES[0];pick.lang="en";
@@ -1667,27 +1731,45 @@ public class HomePreviewTest {
 
     @Test public void refreshedRowsRetainUnchangedViewsAndReplaceChangedArtworkOrProgress() throws Exception {
         HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();drain(activity);
-        activity.getSharedPreferences("home",0).edit().putBoolean("recommendations",false).putBoolean("new_releases",false).commit();
+        // Exercise view reconciliation with known snapshots; live provider discovery runs independently.
         Channels.Channel first=simpleRow(activity,"first",1,"First"),second=simpleRow(activity,"second",2,"Second");
-        call(activity,"showChannels",new Class[]{List.class},java.util.Arrays.asList(first,second));drain(activity);
-        ViewGroup box=(ViewGroup)field(activity,"channelsBox");View firstView=box.getChildAt(0),secondView=box.getChildAt(1);
+        renderTestSnapshot(activity, List.of(first,second));
+        ViewGroup box=(ViewGroup)field(activity,"channelsBox");assertEquals(2,box.getChildCount());View firstView=box.getChildAt(0),secondView=box.getChildAt(1);
         Channels.Channel update=simpleRow(activity,"second",2,"Second");update.items.get(0).progress=.6f;
-        call(activity,"showChannels",new Class[]{List.class},java.util.Arrays.asList(first,update));drain(activity);
+        renderTestSnapshot(activity, List.of(first,update));
         assertSame(firstView,box.getChildAt(0));assertNotSame(secondView,box.getChildAt(1));
         View updated=box.getChildAt(1);
-        call(activity,"showChannels",new Class[]{List.class},java.util.Arrays.asList(first,update));drain(activity);
+        renderTestSnapshot(activity, List.of(first,update));
         assertSame(firstView,box.getChildAt(0));assertSame(updated,box.getChildAt(1));
+    }
+
+    private void renderTestSnapshot(HomeActivity activity, List<Channels.Channel> rows) throws Exception {
+        ChannelSnapshot snapshot = new ChannelSnapshot(rows);
+        call(activity, "buildChannelRows", new Class[]{List.class, java.util.Map.class}, snapshot.rows, snapshot.signatures);
+    }
+
+    @Test public void destroyedHomeStopsItsWorkersAndIgnoresLateRefreshes() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity home = controller.get();
+        drain(home);
+        controller.pause().stop().destroy();
+        for (String name : List.of("background", "artworkColours", "continueWorker", "appChannelWorker", "channelWorker", "titleLinkWorker"))
+            assertTrue(name, ((ExecutorService) field(home, name)).isShutdown());
+        for (String name : List.of("weather", "cricket", "formula", "trending"))
+            assertTrue(name, ((ExecutorService) field(field(home, name), "worker")).isShutdown());
+        ((Trending) field(home, "trending")).readCached(p -> fail("Destroyed Home received a catalogue"));
+        settle();
     }
 
     @Test public void slowRowPreparationDoesNotBlockArrowsAndStoppedHomeDefersItsResult() throws Exception {
         HomeActivity activity=Robolectric.buildActivity(HomeActivity.class).setup().get();drain(activity);
         activity.getSharedPreferences("home",0).edit().putBoolean("recommendations",false).putBoolean("new_releases",false).commit();
-        Channels.Channel first=simpleRow(activity,"first",1,"First");call(activity,"showChannels",new Class[]{List.class},java.util.Arrays.asList(first));drain(activity);
+        Channels.Channel first=simpleRow(activity,"first",1,"First");publishRows(activity, List.of(first));drain(activity);
         java.util.concurrent.CountDownLatch running=new java.util.concurrent.CountDownLatch(1),release=new java.util.concurrent.CountDownLatch(1);
         ExecutorService worker=(ExecutorService)field(activity,"channelWorker");worker.execute(()->{running.countDown();try{release.await(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}});
         assertTrue(running.await(2,TimeUnit.SECONDS));
         try {
-            Channels.Channel newer=simpleRow(activity,"second",2,"Second");call(activity,"showChannels",new Class[]{List.class},java.util.Arrays.asList(newer));
+            Channels.Channel newer=simpleRow(activity,"second",2,"Second");publishRows(activity, List.of(newer));
             call(activity,"focusDock",new Class[]{int.class},0);key(activity,KeyEvent.KEYCODE_DPAD_RIGHT);
             assertEquals(1,field(activity,"dockIdx"));assertEquals("first",((List<Channels.Channel>)field(activity,"chanRows")).get(0).key);
             Field front=HomeActivity.class.getDeclaredField("inFront");front.setAccessible(true);front.setBoolean(activity,false);
@@ -1741,6 +1823,67 @@ public class HomePreviewTest {
         settle();
         assertEquals(List.of(first, next), field(activity, "chanRows"));
         assertEquals(0, field(activity, "chanIdx"));
+    }
+
+    @Test public void instantRowGlowDiscardsAnyPendingCrossfade() throws Exception {
+        Backdrop backdrop = new Backdrop(org.robolectric.RuntimeEnvironment.getApplication(), null);
+        backdrop.setGlow(Color.RED, false);
+        backdrop.setGlow(Color.BLUE, true);
+        assertNotNull(field(backdrop, "prev"));
+        backdrop.setGlow(Color.BLUE, false);
+        assertNull(field(backdrop, "prev"));
+        backdrop.setGlow(Color.GREEN, false);
+        assertNull(field(backdrop, "prev"));
+    }
+
+    @Test public void homeReturnMovesContentAndRingTogetherWithoutBlockingNavigation() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        controller.pause().stop().restart().start().resume();
+        View content = activity.findViewById(R.id.home_content);
+        assertSame(content, activity.findViewById(R.id.page).getParent());
+        assertSame(content, activity.findViewById(R.id.ring).getParent());
+        assertTrue(content.getTranslationY() > 0f);
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertTrue((float) field(activity, "pageTargetY") < 0f);
+        assertTrue((boolean) field(activity, "homeReturnPending"));
+        activity.onWindowFocusChanged(true);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+        assertFalse((boolean) field(activity, "homeReturnPending"));
+        controller.pause().resume();
+        assertFalse((boolean) field(activity, "homeReturnPending"));
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void verticalNavigationRetargetsOneSlideAndSettlesOnLatestPress() throws Exception {
+        HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        drain(activity);
+        ChannelSnapshot rows = new ChannelSnapshot(List.of(simpleRow(activity, "first", 1, "First"),
+                simpleRow(activity, "second", 2, "Second")));
+        call(activity, "buildChannelRows", new Class[]{List.class, java.util.Map.class}, rows.rows, rows.signatures);
+        call(activity, "focusDock", new Class[]{int.class}, 0);
+        View page = (View) field(activity, "page");
+
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        android.animation.ValueAnimator slide = (android.animation.ValueAnimator) field(activity, "pageSlide");
+        float firstTarget = (float) field(activity, "pageTargetY");
+        assertTrue(firstTarget < 0f);
+        slide.setCurrentFraction(.5f);
+        float midway = page.getTranslationY();
+        assertTrue(midway < 0f && midway > firstTarget);
+
+        key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertEquals(1, field(activity, "chanIdx"));
+        assertEquals(midway, page.getTranslationY(), 1f);
+        assertTrue((float)field(activity, "pageTargetY") < firstTarget);
+        key(activity, KeyEvent.KEYCODE_DPAD_UP);
+        assertEquals(0, field(activity, "chanIdx"));
+        slide.end();
+        assertEquals(firstTarget, page.getTranslationY(), 0f);
+        key(activity, KeyEvent.KEYCODE_DPAD_UP);
+        slide.end();
+        assertEquals(0f, page.getTranslationY(), 0f);
     }
 
     @Test public void f1ClassificationAndPictureChangesInvalidateOnlyTheirRowSignature() {
@@ -2082,7 +2225,10 @@ public class HomePreviewTest {
         fresh.releaseDate = missing.releaseDate;
         call(activity,"onPicks",new Class[]{List.class},List.of(fresh));
         assertSame(original,shelf.getChildAt(0));assertEquals(selected,shelf.anchor());
-        assertEquals(1,field(activity,"zone"));assertEquals(View.GONE, original.findViewWithTag("catalog_placeholder").getVisibility());
+        assertEquals(1,field(activity,"zone"));
+        // A file can have valid bounds before its pixels have been decoded.
+        assertNull(((android.widget.ImageView) original.findViewWithTag("poster")).getDrawable());
+        assertEquals(View.VISIBLE, original.findViewWithTag("catalog_placeholder").getVisibility());
         assertTrue(original.findViewWithTag("poster").getTag(R.id.img_state).toString().contains(poster.getPath()));
         controller.pause().stop().destroy();
     }

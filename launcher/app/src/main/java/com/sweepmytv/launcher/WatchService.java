@@ -102,9 +102,9 @@ public class WatchService extends NotificationListenerService {
 
     private final Runnable retryAttach = this::attachSessions;
 
-    @Override public void onNotificationPosted(android.service.notification.StatusBarNotification sbn) { scanUpdates(); }
+    @Override public void onNotificationPosted(android.service.notification.StatusBarNotification sbn) { if (Updates.relevant(sbn)) scanUpdates(); }
 
-    @Override public void onNotificationRemoved(android.service.notification.StatusBarNotification sbn) { scanUpdates(); }
+    @Override public void onNotificationRemoved(android.service.notification.StatusBarNotification sbn) { if (Updates.relevant(sbn)) scanUpdates(); }
 
     private void scanUpdates() {
         try { Updates.update(getActiveNotifications()); } catch (Exception e) { Log.w("GlassUpdates", "Couldn't read: " + e); }
@@ -118,7 +118,12 @@ public class WatchService extends NotificationListenerService {
     }
 
     private void onSessions(List<MediaController> list) {
-        if (list == null) return;
+        if (list == null) list = java.util.Collections.emptyList();
+        java.util.HashSet<android.media.session.MediaSession.Token> active = new java.util.HashSet<>();
+        for (MediaController c : list) active.add(c.getSessionToken());
+        for (Watch w : watching.values().toArray(new Watch[0])) {
+            if (!active.contains(w.c.getSessionToken())) stop(w);
+        }
         for (MediaController c : list) {
             if (!watched(c.getPackageName())) continue;
             boolean known = false;

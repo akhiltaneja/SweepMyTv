@@ -36,10 +36,11 @@ final class CardArtwork implements AutoCloseable {
     private File directory;
     private final long startedAt = android.os.SystemClock.elapsedRealtime();
     private boolean firstImageShown;
-    private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(2 * ArtworkBudget.MIB) {
         @Override protected int sizeOf(String key, Bitmap bitmap) { return bitmap.getAllocationByteCount(); }
     };
     private volatile boolean closed;
+    private boolean suspended;
 
     void bind(ImageView view, File file, int width, int height, boolean crop, boolean alpha) {
         bind(view, file, width, height, crop, alpha, false);
@@ -50,6 +51,11 @@ final class CardArtwork implements AutoCloseable {
     }
 
     void bind(ImageView view, File file, int width, int height, boolean crop, boolean alpha, boolean urgent, String chartUrl) {
+        bind(view, file, width, height, crop, alpha, urgent, chartUrl, null);
+    }
+
+    void bind(ImageView view, File file, int width, int height, boolean crop, boolean alpha, boolean urgent,
+              String chartUrl, View placeholder) {
         String key = (file == null ? "" : file.getAbsolutePath() + ':' + file.lastModified() + ':' + file.length())
                 + '@' + width + 'x' + height + ':' + crop + ':' + alpha;
         if (chartUrl != null) key += ":" + chartUrl;
@@ -59,7 +65,8 @@ final class CardArtwork implements AutoCloseable {
         view.setTag(R.id.img_state, key);
         if (closed) return;
         if (directory == null) directory = new File(view.getContext().getCacheDir(), "card-artwork-v1");
-        Request request = new Request(view, file, key, width, height, crop, alpha, urgent,chartUrl);
+        Request request = new Request(view, file, key, width, height, crop, alpha, urgent, chartUrl, placeholder);
+        if (placeholder != null) request.show(null);
         requests.put(view, request);
         view.addOnAttachStateChangeListener(request);
         if (view.isAttachedToWindow()) {
@@ -78,10 +85,10 @@ final class CardArtwork implements AutoCloseable {
 
     /** Called on layout/scroll frames; no file reads or decoding happen on this thread. */
     void refreshVisible() {
-        if (closed) return;
+        if (closed || suspended) return;
         for (Request request : requests.values()) {
             ImageView view = request.view;
-            boolean visible = view.isAttachedToWindow() && view.getWindowVisibility() == View.VISIBLE
+            boolean visible = view.isAttachedToWindow() && view.getWindowVisibility() == View.VISIBLE && view.isShown()
                     && view.getAlpha() > .01f && view.getGlobalVisibleRect(visibleBounds);
             request.visible = visible;
             if (visible && request.chartUrl != null && request.upgrade == null && android.os.SystemClock.elapsedRealtime() >= request.upgradeAfter) {
@@ -92,17 +99,18 @@ final class CardArtwork implements AutoCloseable {
                         if (closed || requests.get(view) != request) return;
                         request.upgrade = null;
                         request.upgradeAfter = android.os.SystemClock.elapsedRealtime() + 30L*60*1000;
-                        if (sharp != null) bind(view,sharp,request.width,request.height,request.crop,request.alpha,request.urgent);
+                        if (sharp != null) bind(view, sharp, request.width, request.height, request.crop,
+                                request.alpha, request.urgent, null, request.placeholder);
                     });
                 };
                 chartDownloads.execute(request.upgrade);
             }
             if (!visible) {
                 cancel(request);
-                if (request.loaded) { view.setImageDrawable(null); request.loaded = false; }
+                if (request.loaded) { request.show(null); request.loaded = false; }
             } else if (request.file != null && !request.loaded && request.task == null) {
                 Bitmap ready = cache.get(request.key);
-                if (ready != null) { view.setImageBitmap(ready); request.loaded = true; }
+                if (ready != null) { request.show(ready); request.loaded = true; }
                 else {
                     Task task = new Task(request);
                     request.task = task;
@@ -121,13 +129,21 @@ final class CardArtwork implements AutoCloseable {
         final boolean crop, alpha, urgent;
         boolean visible, loaded;
         final String chartUrl;
+        final View placeholder;
         Runnable upgrade;
         long upgradeAfter;
         Task task;
-        Request(ImageView view, File file, String key, int width, int height, boolean crop, boolean alpha, boolean urgent, String chartUrl) {
+        Request(ImageView view, File file, String key, int width, int height, boolean crop, boolean alpha, boolean urgent,
+                String chartUrl, View placeholder) {
             this.chartUrl=chartUrl;
+            this.placeholder = placeholder;
             this.view=view; this.file=file; this.key=key; this.width=width; this.height=height;
             this.crop=crop; this.alpha=alpha; this.urgent=urgent;
+        }
+        void show(Bitmap bitmap) {
+            if (bitmap == null) view.setImageDrawable(null);
+            else view.setImageBitmap(bitmap);
+            if (placeholder != null) placeholder.setVisibility(bitmap == null ? View.VISIBLE : View.INVISIBLE);
         }
         @Override public void onViewAttachedToWindow(View view) {
             observe(view.getRootView());
@@ -136,7 +152,7 @@ final class CardArtwork implements AutoCloseable {
         @Override public void onViewDetachedFromWindow(View view) {
             visible=false;
             cancel(this);
-            this.view.setImageDrawable(null);
+            show(null);
             loaded=false;
             unobserveUnused();
         }
@@ -152,7 +168,13 @@ final class CardArtwork implements AutoCloseable {
             if (bitmap == null) {
                 bitmap = thumbnail(directory, request.key, request.file, request.width, request.height,
                         request.crop, request.alpha);
-                if (bitmap != null && !closed) cache.put(request.key, bitmap);
+                if (bitmap != null && !closed && !cancelled) {
+                    bitmap.prepareToDraw();
+                    // A decode may finish while Home is giving memory back to the player.
+                    synchronized (cache) {
+                        if (!closed && !cancelled) cache.put(request.key, bitmap);
+                    }
+                }
             }
             Bitmap result=bitmap;
             main.post(() -> {
@@ -161,7 +183,7 @@ final class CardArtwork implements AutoCloseable {
                     // A failed decode is retried on the next bind/file change, not on every frame.
                     request.loaded=true;
                     if (request.visible && result != null) {
-                        request.view.setImageBitmap(result);
+                        request.show(result);
                         if (!firstImageShown) {
                             firstImageShown=true;
                             android.util.Log.i("SweepArtwork", "First visible thumbnail ready in "
@@ -229,14 +251,26 @@ final class CardArtwork implements AutoCloseable {
         return bitmap;
     }
 
+    private static final java.util.regex.Pattern PREVIEW = java.util.regex.Pattern.compile("[a-f0-9]{64}\\.img");
+    private record Preview(File file, long lastUsed, long size) {}
+
     private static void prune(File directory) {
-        File[] files=directory.listFiles((root,name)->name.matches("[a-f0-9]{64}\\.img"));
+        File[] files = directory.listFiles((root, name) -> PREVIEW.matcher(name).matches());
         if (files == null) return;
-        Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
-        long bytes=0;
-        for (int i=0;i<files.length;i++) {
-            bytes+=files[i].length();
-            if (i>=192 || bytes>DISK_BYTES) files[i].delete();
+        long bytes = 0;
+        for (File file : files) bytes += file.length();
+        if (files.length <= 192 && bytes <= DISK_BYTES) return;
+        // Sample once. Comparing changing timestamps inside sort is costly and can violate its contract.
+        Preview[] entries = new Preview[files.length];
+        for (int i = 0; i < files.length; i++) {
+            File file = files[i];
+            entries[i] = new Preview(file, file.lastModified(), file.length());
+        }
+        Arrays.sort(entries, (a, b) -> Long.compare(b.lastUsed(), a.lastUsed()));
+        bytes = 0;
+        for (int i = 0; i < entries.length; i++) {
+            bytes += entries[i].size();
+            if (i >= 192 || bytes > DISK_BYTES) entries[i].file().delete();
         }
     }
 
@@ -269,14 +303,47 @@ final class CardArtwork implements AutoCloseable {
     void clear(View view) {
         if (view instanceof ImageView) {
             Request request=requests.get(view);
-            if (request != null) remove(request);
+            if (request != null) {
+                remove(request);
+                request.show(null);
+            } else ((ImageView) view).setImageDrawable(null);
             view.setTag(R.id.img_state,null);
-            ((ImageView)view).setImageDrawable(null);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group=(ViewGroup)view;
             for(int i=0;i<group.getChildCount();i++)clear(group.getChildAt(i));
         }
+    }
+
+    void setBudget(ArtworkBudget budget) {
+        if (!closed && cache.maxSize() != budget.cacheBytes()) cache.resize(budget.cacheBytes());
+    }
+
+    // Retain just the displayed posters on a normal switch for a warm return.
+    // Under pressure drop the drawable references as well, preserving the bindings.
+    void suspend() {
+        suspended = true;
+        for (Request request : requests.values()) {
+            request.visible = false;
+            cancel(request);
+        }
+        cache.evictAll();
+    }
+
+    void releaseCachedBitmaps() {
+        if (suspended) {
+            for (Request request : requests.values()) {
+                if (request.loaded) request.show(null);
+                request.loaded = false;
+            }
+        }
+        cache.evictAll();
+    }
+
+    void resume() {
+        if (!suspended || closed) return;
+        suspended = false;
+        for (View root : roots.keySet()) root.postInvalidateOnAnimation();
     }
 
     @Override public void close() {
