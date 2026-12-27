@@ -20,7 +20,7 @@ final class HomeRows implements AutoCloseable {
 
     boolean changeScope(Request r, String profile) {
         List<Object> next = List.of(profile, r.catalogEngine, r.location, r.region, r.contentLanguages,
-                r.visibleApps, r.hidden, r.minimumImdb, r.recommended, r.releases, r.imdbMoviesEnabled,
+                r.visibleApps, r.hidden, r.hiddenTitles, r.minimumImdb, r.recommended, r.releases, r.imdbMoviesEnabled,
                 r.imdbShowsEnabled, r.reviewRegion != null, r.state != null, r.cricketFixtures != null,
                 r.brief != null, r.imdbMinimumTitles);
         if (next.equals(scope)) return false;
@@ -33,14 +33,15 @@ final class HomeRows implements AutoCloseable {
     // The caller transfers ownership of the two private catalogue/history copies.
     record Request(long now, List<Trending.Pick> catalog, List<Trending.Pick> history,
                    List<Channels.Channel> apps, Set<String> contentLanguages, Set<String> visibleApps,
-                   Set<String> hidden, String region, String reviewRegion, String catalogEngine, String location,
+                   Set<String> hidden, Set<String> hiddenTitles, String region, String reviewRegion, String catalogEngine, String location,
                    int minimumImdb, int imdbMinimumTitles, boolean recommended, boolean releases,
                    boolean imdbMoviesEnabled, boolean imdbShowsEnabled, HomeInsights.State brief,
                    FormulaOne.State state, List<Cricket.Match> cricketFixtures, Channels.Channel music) {
 
         ChannelSnapshot prepare(Context app, Trending trending, ImdbTopRated imdbChart,
                                 RottenTomatoesPicks rottenTomatoesPicks) {
-            catalog.removeIf(pick -> !ContentLanguages.allows(contentLanguages, pick)
+            catalog.removeIf(pick -> TitlePreferences.excluded(hiddenTitles, pick)
+                    || !ContentLanguages.allows(contentLanguages, pick)
                     || !Recommendations.meetsImdbMinimum(pick, minimumImdb));
             List<Channels.Channel> published = apps.isEmpty() || contentLanguages.isEmpty()
                     ? new ArrayList<>(apps)
@@ -56,7 +57,7 @@ final class HomeRows implements AutoCloseable {
             if (recommended && BuildConfig.CATALOG_COMPARISON && !"sweep".equals(catalogEngine)) {
                 suggestionsCatalog = new ArrayList<>(catalog);
                 for (Trending.Pick pick : trending.cachedSweepRecommendations()) {
-                    if (visibleApps.contains(pick.pkg) && Recommendations.meetsImdbMinimum(pick, minimumImdb))
+                    if (!TitlePreferences.excluded(hiddenTitles, pick) && visibleApps.contains(pick.pkg) && Recommendations.meetsImdbMinimum(pick, minimumImdb))
                         suggestionsCatalog.add(pick);
                 }
             }
@@ -75,7 +76,8 @@ final class HomeRows implements AutoCloseable {
             if (cricketFixtures != null) list.add(cricketRow(cricketFixtures));
             list.addAll(Recommendations.appRows(catalog, visibleApps, appsToFill -> {
                 List<Trending.Pick> fallback = new ArrayList<>(trending.cachedProviderFallback(catalogEngine, appsToFill));
-                fallback.removeIf(pick -> !Recommendations.meetsImdbMinimum(pick, minimumImdb));
+                fallback.removeIf(pick -> TitlePreferences.excluded(hiddenTitles, pick)
+                        || !Recommendations.meetsImdbMinimum(pick, minimumImdb));
                 return fallback;
             }));
             if (imdbMoviesEnabled) {
@@ -98,6 +100,7 @@ final class HomeRows implements AutoCloseable {
             if (visibleApps.contains(SpotifyPicks.PACKAGE) && !music.items.isEmpty()) list.add(music);
             list.addAll(published);
             list.removeIf(row -> hidden.contains(row.key));
+            TitlePreferences.filterRows(list, hiddenTitles);
             return new ChannelSnapshot(list);
         }
     }

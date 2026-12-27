@@ -1152,3 +1152,104 @@ Repeat checks verified CleanYourTV v3.7.0
 listed in .209. Reviewed the Home activity launch path, Home handover and
 helper. The two-task fix is specific to Sweep running first as an app and
 then as Android Home. There are no new upstream imports or device rules.
+
+## Sweep .211 · local recommendation delivery candidate
+
+CleanYourTV v3.7.0 at `e48b61303a96f5b1af30b9b879355d3d8863c72a` remained the latest stable version in the online preflight. Reviewed Home and the poster cache and decoding paths against the existing Sweep adaptations. Kept the existing upstream pin, refreshed the local Home digest and retained separate regional assets with verified identity and dimensions.
+
+Talkies v1.3.0 at `7559a35fdc8eeb973e60fd8e5e992a5994dd858a` couples some poster availability to backdrop retrieval. Sweep keeps usable portraits when a wide image fails. Reviewed main at `ec7b1d089465989a0d8f7490f7458798a9d3a1fe`. Its Recents, sleep and remote work falls outside this update.
+
+Checked the remaining credited sources for applicable changes to shared components.
+
+- Free My TV v2.0.0 at `eb943afe0b713b2b947c096ee1e7ff0ee0430a40`
+- Matinee v1.6.28 at `ebe93e482138b36167e0decc12e15495659fa8a4`
+- Luma 2.8.1 at `25d6c82810b6f6832fc7c139d7ddeb0dfe8671f0`
+- GlassLauncher v2.3 at `144851f9f28fd823897aff17da8424396d54410c`
+- tv-vibehack, branch `pr/control-center`, at `da480b1011f239b887902a6a2565a79372c40bcd`
+- Twemoji v17.0.3 at `b6b55fef1e8636b540a6d016a4729ca8cdf2e60b`
+
+No additional upstream files or licenses changed. Aerial Views, device services, remote handling and system permissions are unchanged. Local Android unit and replay tests, release assembly, lint and the online upstream check passed. This is a local candidate using the development signing setup. No TV installation or device test was performed.
+
+## Sweep .212 · 26 December 2026
+
+Sweep now paces held horizontal arrows by delivery time, discards stale repeats
+and bounds the remaining scroll to one card on looping shelves. The selection
+still advances for every fresh tap. These changes are local to Sweep Home.
+
+Reviewed CleanYourTV v3.8.0 at `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`
+against v3.7.0. ServiceRepair is unchanged. The application-context network
+lookup is intact. CPU sampling, power menu and seasonal layout changes do
+not change horizontal navigation. The new Hisense boot option and multi-user
+guard for disabling the stock launcher do not apply to Sweep's handover,
+which leaves the stock package enabled. Refreshed the verified source hashes.
+
+Reviewed Talkies v1.4.0 at `cf6fe7e5b765edd3d074698607779648667ca471`.
+Its focus dimming, Recents changes and shared scan-code handling do not pace
+D-pad repeats. Main at `143be54d4c8f75502add4f43af881b58e875d4a4` adds
+build changes. Free My TV v2.1.0 at `758da1dffdfc43bbc4fc4917284c0747545bfd95`
+leaves the shared spring unchanged. Matinee v1.6.29 at
+`3d0196d93d5d18552af450ea3f6a71443b52d9f6` has no relevant speed-test
+or navigation changes. Luma, GlassLauncher, Twemoji and the tv-vibehack
+`pr/control-center` branch remain at the .211 revisions. No new source
+imports, permissions, system services, remote mappings or screensaver changes.
+
+## Sweep .213 · 26 December 2026
+
+Rechecked the CleanYourTV v3.8.0 lock at `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`
+and Talkies v1.4.0 at `cf6fe7e5b765edd3d074698607779648667ca471`
+with main at `143be54d4c8f75502add4f43af881b58e875d4a4`. Reviewed the
+Home changes for poster loading and long-press actions. Neither supplies a
+fix for the recycled cards or profile-specific recommendations in Sweep.
+Free My TV v2.1.0 (`758da1dffdfc43bbc4fc4917284c0747545bfd95`) changes
+photo handling separately. Matinee v1.6.30 (`428e0192bb6869fc44eec3e0dcf4172da678e0e6`)
+changes Philips tuner selection and labels. Luma v2.8.1, GlassLauncher v2.3,
+Twemoji v17.0.3 and tv-vibehack pr/control-center are unchanged at the .211
+revisions. No new imports, permission changes or screensaver changes.
+
+Sweep preloads local portraits beside visible reels and bounds background
+thumbnail writes. Holding OK opens profile-specific hide and cached poster
+choices. Continue Watching keeps its separate playback controls.
+
+Local verification passed 274 Android tests and 127 Python checks, release
+assembly and the online preflight. Release lint reported 0 errors and 74
+warnings. The signed local candidate (version code 259) updated the bedroom
+Redmi in place. Its installed APK hash matched. The Home resolver, accessibility
+and notification listeners, app-op modes and screensaver were unchanged.
+The TMDB key is in private storage and could not be independently checked.
+
+Rapid D-pad batches in both directions showed populated portraits in three
+top-row and two lower-row samples. Long-press menus offered removal on both
+rows and a poster switch on a title with two local posters. The test exited
+without editing the viewer's choices. Hide, restore, poster replacement and
+profile isolation were tested locally. These samples cannot rule out transient
+frames. The first visible thumbnail log recorded 8749 ms from artwork-loader
+creation after installation, including time before any cards are bound. This
+is separate from scrolling and does not measure decode time alone.
+
+## Sweep .214 · 27 December 2026
+
+Reverified CleanYourTV v3.8.0 at `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`.
+Its Home and firmware updates have no matching self-install change.
+Reviewed the installer checks and pending-action handling in Talkies v1.4.0
+at `cf6fe7e5b765edd3d074698607779648667ca471` and Free My TV v2.1.0 at
+`758da1dffdfc43bbc4fc4917284c0747545bfd95`. Talkies main
+`143be54d4c8f75502add4f43af881b58e875d4a4` changes build documentation and
+the release script. Matinee, Luma, GlassLauncher, Twemoji and tv-vibehack
+pr/control-center are unchanged at the .213 review revisions.
+
+Sweep keeps its own published-preview selection, APK hash and strict signer
+checks. Home now remembers reminders per version and binds pending approval
+to the exact requested release. Android retains control over installation.
+No new third-party code, grants, cleanup or screensaver changes.
+
+The online gate, 277 Android tests, 150 Python tests and release build passed.
+Release lint reported 0 errors and 74 warnings. On the Android 11 living-room
+MiTV-MOOQ3, .206 → .213 → .214 preserved the package UID, Home resolver,
+accessibility and notification registrations, TV listings grant, app ops,
+screensaver and disabled-package list. The installed .214 APK matched SHA-256
+`81e89666ef6fbd0309f188e0cdadb688b505fa3773803822a96cd90abcbc9ce6`.
+The private TMDB key could not be independently verified. System → Updates
+reported the installed build was newer than public .196. The newer-release
+dialog and declining install access were tested locally. No public rollout
+or on-device install via the updater was attempted. A VisionQuest Continue
+card still showed a text fallback on this TV.

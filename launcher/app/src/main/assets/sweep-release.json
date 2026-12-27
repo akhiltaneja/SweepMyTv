@@ -1,11 +1,18 @@
 {
   "schema_version": 1,
   "product": "Sweep TV",
-  "version": "1.3.0-sweep.210",
-  "version_code": 256,
-  "date": "2026-12-19",
+  "version": "1.3.0-sweep.214",
+  "version_code": 260,
+  "date": "2026-12-27",
   "distribution": "managed",
   "notes": [
+    "Home offers Update now or Later when a newer release is published. Later postpones the reminder for a day. The bell and System settings remain available.",
+    "After you allow Sweep TV to install an update, the requested release can continue without a second trip to Settings.",
+    "Home prepares nearby posters before they scroll into view and saves thumbnail copies separately from loading.",
+    "Hold OK on a recommendation to hide it for this profile or switch between two available posters. Restore hidden titles in Content settings.",
+    "Left and Right move one title per tap. Holding either arrow scrolls at a steady pace and releasing it stops further steps.",
+    "Sweep recommendations use local preferences, rating confidence, recent seasons and per-profile variety. Watched titles no longer stay pinned.",
+    "Short discovery rows get Watch Next suggestions. Cached compact images can appear before network artwork, and stale feeds retry.",
     "After switching to Sweep as system Home, close the previous inactive launcher screen on the same display.",
     "Home adjusts its poster cache to device memory and ignores impossible free RAM readings.",
     "Continue Watching saves artwork off the playback callback. Removing a title cancels pending saves.",
@@ -80,15 +87,15 @@
   ],
   "verified_upstream": {
     "repository": "Gathin23/cleanyourtv",
-    "release": "v3.7.0",
-    "commit": "e48b61303a96f5b1af30b9b879355d3d8863c72a",
-    "reviewed_on": "2026-12-19",
-    "review_scope": "Reviewed Home handover, service recovery and network callbacks. Sweep TV guards stale callbacks and frees activity workers on teardown."
+    "release": "v3.8.0",
+    "commit": "2e51b2920d3c1162cdc1cbbcb760ff745a34e29a",
+    "reviewed_on": "2026-12-27",
+    "review_scope": "Reviewed Home key handling, network lookup, service recovery and launcher handover. Sweep TV retains its own D-pad pacing and verified Home setup."
   },
   "components": [
     {
       "name": "Talkies",
-      "detail": "Selected title-row and media-session source and maintenance fixes from Raju / TechPP, reviewed at Talkies v1.3.0 (7559a35). MIT."
+      "detail": "Selected title-row and media-session source and maintenance fixes from Raju / TechPP, reviewed at Talkies v1.4.0 (cf6fe7e). MIT."
     },
     {
       "name": "tv-vibehack",
@@ -100,7 +107,7 @@
     },
     {
       "name": "Matinee",
-      "detail": "Speed test, device controls, background memory checks and TV listings availability reviewed at v1.6.28 · MIT"
+      "detail": "Speed test, device controls, background memory checks and TV listings availability reviewed at v1.6.30 · MIT"
     },
     {
       "name": "Luma",

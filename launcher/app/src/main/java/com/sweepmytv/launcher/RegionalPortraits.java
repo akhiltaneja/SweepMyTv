@@ -208,12 +208,34 @@ final class RegionalPortraits {
         return new ResumeKey(provider, id, kind, year, episode == null ? 0 : episode.season);
     }
 
+    /** Reuse small verified local images before a large network poster arrives. */
+    static void previews(Context c,List<Trending.Pick> picks) {
+        if (picks.isEmpty() || !CatalogStorage.room(c)) return;
+        File pack=pack(c);
+        if (!pack.isFile()) return; // Never block first paint on extracting the starter.
+        File dir=new File(c.getExternalFilesDir(null),"recent/regional-portraits");
+        if (!dir.isDirectory() && !dir.mkdirs()) return;
+        try (ZipFile zip=new ZipFile(pack)) {
+            Library lib=library(zip);
+            for (Trending.Pick p:picks) {
+                if (!p.sweep || ArtworkAssets.portrait(p.poster) || p.externalId.isEmpty()) continue;
+                String provider=ManagedCatalog.providerForPackage(p.pkg);
+                JSONObject row=lib.match(provider,providerId(provider,p.intentUri),p.title,p.kind,p.year,0);
+                if (row==null || !p.externalId.equals(row.optString("id"))) continue;
+                File preview=unpack(zip,dir,row,true);
+                if (preview!=null) p.poster=preview;
+            }
+        } catch (Exception ignored) { /* Normal network loading is independent. */ }
+    }
+
     static void fill(Context c,java.util.List<Trending.Pick> picks) {
         if(picks.isEmpty() || !"IN".equals(Region.country(c)) || !"sweep".equals(Keys.catalogEngine(c)))return;
         List<Trending.Pick> missing=new ArrayList<>();
         for (Trending.Pick p : picks) {
             if (ManagedCatalog.providerForPackage(p.pkg).isEmpty()) continue;
+            // For an unavailable pack allow only an exact, locally cached provider ID.
             p.regionalPortraitChecked=true;
+            p.allowExactCachedCover=true;
             if(!ArtworkAssets.portrait(p.poster) && ArtworkAssets.portrait(p.image))p.poster=p.image;
             if(!ArtworkAssets.portrait(p.poster) || !ArtworkAssets.landscape(p.image))missing.add(p);
         }
@@ -226,7 +248,10 @@ final class RegionalPortraits {
                 dir.mkdirs();
                 for(Trending.Pick p:missing){
                     ResumeKey key = resumeKey(library, p);
-                    if (key == null) continue;
+                    if (key == null) { p.allowExactCachedCover=false; continue; }
+                    if (!key.id().isEmpty() && library.ids.containsKey(key.provider()+"\n"+key.id())) {
+                        p.allowExactCachedCover=false; // A conflicting or ambiguous in-pack ID is final.
+                    }
                     JSONObject row = key.match(library, p.title);
                     // Carry forward a previously verified .170 portrait only when no catalogue
                     // identity competes with it. This reads the old cache without network I/O.
@@ -240,6 +265,7 @@ final class RegionalPortraits {
                         }
                     }
                     if(row==null)continue;
+                    p.allowExactCachedCover=true;
                     if(!ArtworkAssets.portrait(p.poster) && row.has("sha256")) {
                         File poster=unpack(zip,dir,row,true);
                         if(poster!=null)p.poster=poster;
@@ -280,6 +306,7 @@ final class RegionalPortraits {
         if(!digest.matches("[a-f0-9]{64}"))return null;
         File image=new File(dir,digest+".jpg");
         try {
+            if(image.isFile() && !validSize(image,asset,portrait)) image.delete();
             if(!image.isFile()) {
                 ZipEntry entry=zip.getEntry(image.getName());
                 if(entry==null)return null;

@@ -117,3 +117,26 @@ Open **Apps → Sweep TV**. On a fresh install, choose **Make default** to open 
 Builds with install reporting enabled automatically send a randomly generated installation ID and the app version after you open Sweep TV. The service keeps a hash of the ID to count each installation once. Check the release notes for availability.
 
 See the [troubleshooting notes](../README.md#updates-and-troubleshooting) for installation or remote problems, and the [recovery guide](../README.md#optional-cleanup-and-recovery) to return to stock Home.
+
+## Updating Sweep TV
+
+Check your installed build in **Settings → System → Updates**.
+
+- **Before .206**, install a newer official build with the updater over your
+  existing copy once. Keep the app installed to preserve your profiles and settings.
+- **From .206**, Sweep checks published GitHub releases about every six hours while
+  Home is active. You can also check in **System → Updates**. When an update is
+  available, choose **Install update** there or use the bell on Home.
+- **From .214**, Home offers **Update now** and **Later** after a few seconds
+  without remote input. **Later** postpones that version’s prompt for 24 hours.
+  You can still update from the bell.
+
+If Android asks for install access, allow Sweep TV if you want it to install the
+update. On .214 or later, returning within five minutes can resume the same
+request. Otherwise select **Install update** again. Confirm the Android installer
+when prompted. Declining leaves your current version installed.
+
+On Android 12 and later, you can turn on **Settings → System → Install updates
+automatically**. It starts off. Sweep can then try to install while Home is
+visible and audio is idle. Android can still ask for confirmation. Android 8–11
+requires confirmation for normal sideloaded updates.

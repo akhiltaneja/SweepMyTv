@@ -172,6 +172,64 @@ public class HomePreviewTest {
         field.set(activity, new java.util.ArrayList<>(picks));
     }
 
+    @Test public void holdOnPublishedTitleHidesOnlyThatTitleAcrossArtworkRefresh() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        Channels.Channel row = new Channels.Channel();
+        row.key = "example.app|Featured";
+        row.name = row.title = "Featured";
+        row.items.addAll(loopPicks(activity, row.key));
+        for (Trending.Pick item : row.items) item.kind = "channel";
+        publishRows(activity, List.of(row));
+        drain(activity);
+        call(activity, "focusChan", new Class[]{int.class, int.class}, 0, 1);
+        call(activity, "onHold", new Class[]{});
+        assertTrue(menuLabels(activity).contains("Remove section from Home"));
+        selectSetting(activity, "Remove from recommendations");
+        drain(activity);
+        assertEquals(3, row.items.size());
+        row.items.get(1).id++;
+        publishRows(activity, List.of(row));
+        drain(activity);
+        Channels.Channel remaining = (Channels.Channel) ((List<?>) field(activity, "chanRows")).get(0);
+        assertEquals(List.of(row.items.get(0), row.items.get(2)), remaining.items);
+        assertEquals(1, ((int[]) field(activity, "chanCol"))[0]);
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void longPressRemovesOneRecommendationAcrossRefreshAndSettingsCanRestoreIt() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("home", 0).edit().putBoolean("for_you", true).commit();
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        List<Trending.Pick> catalog = loopPicks(activity, Trending.TRENDING);
+        call(activity, "onPicks", new Class[]{List.class}, catalog);
+        call(activity, "focusPicks", new Class[]{int.class}, 0);
+        Trending.Pick first = (Trending.Pick) ((List<?>) field(activity, "rowPicks")).get(0);
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900));
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER));
+        assertFalse(menuLabels(activity).contains("Change poster"));
+        selectSetting(activity, "Remove from recommendations");
+        assertEquals(2, ((List<?>) field(activity, "rowPicks")).size());
+        call(activity, "onPicks", new Class[]{List.class}, loopPicks(activity, Trending.TRENDING));
+        drain(activity);
+        Set<String> hidden = new TitlePreferences(activity).hidden.keySet();
+        assertEquals(Set.of(TitlePreferences.id(first)), hidden);
+        for (Object pick : (List<?>) field(activity, "rowPicks"))
+            assertFalse(TitlePreferences.excluded(hidden, (Trending.Pick) pick));
+        for (Object row : (List<?>) field(activity, "chanRows"))
+            for (Trending.Pick pick : ((Channels.Channel) row).items)
+                assertFalse(TitlePreferences.excluded(hidden, pick));
+        call(activity, "openContentSettings", new Class[]{});
+        selectSetting(activity, "Hidden titles");
+        selectSetting(activity, first.title);
+        assertTrue(new TitlePreferences(activity).hidden.isEmpty());
+        assertEquals(3, ((List<?>) field(activity, "rowPicks")).size());
+        controller.pause().stop().destroy();
+    }
+
     @Test public void contentSettingsApplyTheImdbMinimumToDiscoveryAndAppRecommendations() throws Exception {
         var controller = Robolectric.buildActivity(HomeActivity.class).setup();
         HomeActivity activity = controller.get();
@@ -1777,6 +1835,77 @@ public class HomePreviewTest {
             front.setBoolean(activity,true);((Runnable)field(activity,"applyPreparedChannels")).run();settle();
             assertEquals("second",((List<Channels.Channel>)field(activity,"chanRows")).get(0).key);
         } finally {release.countDown();}
+    }
+
+    @Test public void topRowStopsAfterAStallAndCancelsOldDirectionOnReversalOrFocusLoss() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("home", 0).edit()
+                .putBoolean("show_trending_tab", true).commit();
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        setPicks(activity, "trendPicks", loopPicks(activity, Trending.TRENDING));
+        call(activity, "buildPicksRow", new Class[]{int.class}, 0);
+        call(activity, "focusPicks", new Class[]{int.class}, 0);
+        PicksRow reel = activity.findViewById(R.id.picks);
+        assertEquals(3, ((List<?>) field(activity, "rowPicks")).size());
+        int right = KeyEvent.KEYCODE_DPAD_RIGHT, left = KeyEvent.KEYCODE_DPAD_LEFT;
+        long start = android.os.SystemClock.uptimeMillis();
+        activity.dispatchKeyEvent(new KeyEvent(start, start, KeyEvent.ACTION_DOWN, right, 0));
+        android.os.SystemClock.sleep(600);
+        for (int i = 1; i <= 11; i++)
+            activity.dispatchKeyEvent(new KeyEvent(start, start + i * 50, KeyEvent.ACTION_DOWN, right, i));
+        assertEquals(1, reel.anchor());
+        long reversal = android.os.SystemClock.uptimeMillis();
+        activity.dispatchKeyEvent(new KeyEvent(reversal, reversal, KeyEvent.ACTION_DOWN, left, 0));
+        assertEquals(0, reel.anchor());
+        android.os.SystemClock.sleep(200);
+        activity.dispatchKeyEvent(new KeyEvent(start, reversal + 200, KeyEvent.ACTION_DOWN, right, 12));
+        assertEquals(0, reel.anchor());
+        activity.dispatchKeyEvent(new KeyEvent(reversal, reversal + 200, KeyEvent.ACTION_DOWN, left, 1));
+        assertEquals(2, reel.anchor());
+        activity.onWindowFocusChanged(false);
+        android.os.SystemClock.sleep(200);
+        activity.dispatchKeyEvent(new KeyEvent(reversal, reversal + 400, KeyEvent.ACTION_DOWN, left, 2));
+        assertEquals(2, reel.anchor());
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void heldArrowsArePacedAndReleaseStopsRepeatsOnLoopingRows() throws Exception {
+        var controller = Robolectric.buildActivity(HomeActivity.class).setup();
+        HomeActivity activity = controller.get();
+        drain(activity);
+        Channels.Channel row = new Channels.Channel();
+        row.key = Recommendations.KEY;
+        row.pkg = PACKAGES[1];
+        row.title = "Recommendations";
+        row.items.addAll(loopPicks(activity, row.key));
+        ChannelSnapshot snapshot = new ChannelSnapshot(List.of(row));
+        call(activity, "buildChannelRows", new Class[]{List.class, java.util.Map.class}, snapshot.rows, snapshot.signatures);
+        call(activity, "focusChan", new Class[]{int.class, int.class}, 0, 0);
+        int[] col = (int[]) field(activity, "chanCol");
+        int right = KeyEvent.KEYCODE_DPAD_RIGHT, left = KeyEvent.KEYCODE_DPAD_LEFT;
+        long start = android.os.SystemClock.uptimeMillis();
+        activity.dispatchKeyEvent(new KeyEvent(start, start, KeyEvent.ACTION_DOWN, right, 0));
+        assertEquals(1, col[0]);
+        for (int i = 1; i <= 10; i++) {
+            android.os.SystemClock.sleep(20);
+            activity.dispatchKeyEvent(new KeyEvent(start, start + 20 * i, KeyEvent.ACTION_DOWN, right, i));
+            assertEquals(i < 8 ? 1 : 2, col[0]);
+        }
+        android.os.SystemClock.sleep(500);
+        // An overloaded main thread receives old repeats, then the release and a stray repeat.
+        activity.dispatchKeyEvent(new KeyEvent(start, start + 400, KeyEvent.ACTION_DOWN, right, 11));
+        assertEquals(2, col[0]);
+        activity.dispatchKeyEvent(new KeyEvent(start, start + 700, KeyEvent.ACTION_UP, right, 0));
+        activity.dispatchKeyEvent(new KeyEvent(start, start + 700, KeyEvent.ACTION_DOWN, right, 12));
+        assertEquals(2, col[0]);
+        key(activity, right);
+        assertEquals(0, col[0]);
+        key(activity, left);
+        assertEquals(2, col[0]);
+        key(activity, left);
+        assertEquals(1, col[0]);
+        controller.pause().stop().destroy();
     }
 
     @Test public void delayedDownBurstMovesOneSectionAndFreshPressesStillMoveImmediately() throws Exception {

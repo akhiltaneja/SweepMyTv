@@ -7,6 +7,7 @@ Use this guide to build and test the Android TV launcher or install a local deve
 - [Install on a test TV](#install-on-a-test-tv)
 - [Signing and updates](#signing-and-updates)
 - [Maintainer release workflow](#maintainer-release-workflow)
+- [GitHub release automation](#github-release-automation)
 
 ## Set up your tools
 
@@ -93,3 +94,13 @@ python3 launcher/package-release.py
 ```
 
 The helper runs the online CleanYourTV source gate, Gradle tests, the release build, and lint. The packager verifies the built APK and writes the APK, notes, verification report, and checksums under `dist/releases/<version>/`. Check the signer against the official certificate before distributing an update, and test the exact signed build on a real TV before calling it device-verified. See [Upstream updates](../launcher/UPSTREAM_UPDATES.md) for the packaging and device-validation details.
+
+### GitHub release automation
+
+Ship one signed APK for all supported TVs. Select device fixes at runtime. Keep the same application ID and certificate across releases and increase both the version and Android version code. A local development key cannot update an official installation.
+
+The [release workflow](../.github/workflows/sweep-release.yml) builds when the bundled release record changes on `codex/initial-release` or when manually dispatched on that branch. Commit the matching Gradle version, upstream review and release notes together. Ordinary source pushes leave TVs on the current published version. The build job runs the checks above with a temporary key. Its candidate is for verification only.
+
+For maintainers who approve GitHub signing, protect the release branch and restrict the `sweep-release` environment to it. Set environment secrets `SWEEP_KEYSTORE_BASE64`, `SWEEP_STORE_PASSWORD`, `SWEEP_KEY_PASSWORD` and `SWEEP_KEY_ALIAS` for the existing official key. Keep a secure backup. Anyone able to change the trusted signing workflow could access these credentials. Use environment reviewers if each publication needs approval. Set the repository variable `SWEEP_PUBLISH` to `true` only when ready to publish. Leave it unset for build-only checks.
+
+The isolated publishing job checks the candidate and version, signs it, verifies the existing certificate, regenerates checksums and checks the uploaded draft before publishing a preview. If a draft remains after a failed run, inspect it before retrying. The workflow refuses to overwrite a draft or release. A published build is eligible for discovery when Sweep Home next checks GitHub. CI reports no physical TV validation. Test the actual signed APK separately.

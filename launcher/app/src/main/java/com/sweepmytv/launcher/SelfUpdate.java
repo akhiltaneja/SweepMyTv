@@ -145,12 +145,29 @@ final class SelfUpdate {
         return !tag.isEmpty() && newer(tag, installed(c)) ? tag.replaceFirst("^v", "") : null;
     }
 
+    // A release may be pulled or replaced. Keep stale offers out of unattended
+    // installs and reminders until a successful refresh confirms the asset.
+    static boolean fresh(SharedPreferences prefs, long now) {
+        long checked = prefs.getLong("checked", 0);
+        return checked > 0 && now >= checked && now - checked < 6 * HOUR;
+    }
+
+    static boolean promptDue(SharedPreferences prefs, String version, long now) {
+        if (version == null || !fresh(prefs, now)) return false;
+        long shown = prefs.getLong("prompt_time", 0);
+        return !version.equals(prefs.getString("prompt_version", ""))
+                || now < shown || now - shown >= 24 * HOUR;
+    }
+
+    static void prompted(SharedPreferences prefs, String version, long now) {
+        prefs.edit().putString("prompt_version", version).putLong("prompt_time", now).apply();
+    }
+
     static boolean checkIfStale(Context c) {
         long now = System.currentTimeMillis();
         SharedPreferences prefs = prefs(c);
-        long sinceSuccess = now - prefs.getLong("checked", 0);
         long sinceAttempt = now - prefs.getLong("attempt", 0);
-        if ((sinceSuccess >= 0 && sinceSuccess < 6 * HOUR) || (sinceAttempt >= 0 && sinceAttempt < HOUR / 4)) return false;
+        if (fresh(prefs, now) || (sinceAttempt >= 0 && sinceAttempt < HOUR / 4)) return false;
         prefs.edit().putLong("attempt", now).apply();
         String previous = available(c);
         checkPublished(c);

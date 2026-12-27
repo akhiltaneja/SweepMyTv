@@ -34,6 +34,9 @@ public final class SweepInstaller extends BroadcastReceiver {
     private static final Executor WORKER = Executors.newSingleThreadExecutor();
     private static WeakReference<Activity> requester = new WeakReference<>(null);
     private static Intent confirmation;
+    private static String confirmationVersion;
+    private record Request(String version, String digest, long time, boolean permissionOpened) {}
+    private static Request pending;
     private static boolean busy;
     private static boolean manualRequest;
 
@@ -47,17 +50,67 @@ public final class SweepInstaller extends BroadcastReceiver {
         return audio != null && !audio.isMusicActive();
     }
 
+    static void offer(Activity home) {
+        if (busy || !visible(home)) return;
+        String version = SelfUpdate.available(home);
+        SharedPreferences prefs = SelfUpdate.prefs(home);
+        long now = System.currentTimeMillis();
+        if (version == null || !SelfUpdate.fresh(prefs, now)) return;
+        AudioManager audio = home.getApplicationContext().getSystemService(AudioManager.class);
+        if (audio == null || audio.isMusicActive()) return;
+        if (automaticAllowed(home, prefs) && home.getPackageManager().canRequestPackageInstalls()
+                && !version.equals(prefs.getString("automatic_attempt", ""))) {
+            start(home, true);
+            return;
+        }
+        if (!SelfUpdate.promptDue(prefs, version, now)) return;
+        String digest = prefs.getString("digest", "");
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(home,
+                android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Sweep TV update available")
+                .setMessage("Install " + version + "? Your profiles and settings will stay in place. "
+                        + "You can also update later from the bell on Home.")
+                .setNegativeButton("Later", null)
+                .setPositiveButton("Update now", (d, which) -> {
+                    // Wait for Home to regain focus once Android removes the dialog.
+                    pending = new Request(version, digest, android.os.SystemClock.elapsedRealtime(), false);
+                    home.getWindow().getDecorView().post(() -> resumeAfterAccess(home));
+                }).create();
+        dialog.show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocus();
+        SelfUpdate.prompted(prefs, version, now);
+    }
+
+    // A deliberate request is short-lived and tied to exactly one published APK.
+    // Never reopen the permission screen in a loop if the user backs out.
+    static void resumeAfterAccess(Activity home) {
+        if (pending == null || !visible(home)) return;
+        Request request = pending;
+        pending = null;
+        if (android.os.SystemClock.elapsedRealtime() - request.time() > 300_000L
+                || !request.version().equals(SelfUpdate.available(home))
+                || !request.digest().equals(SelfUpdate.prefs(home).getString("digest", ""))) return;
+        if (request.permissionOpened() && !home.getPackageManager().canRequestPackageInstalls()) return;
+        start(home, false);
+    }
+
     static void start(Activity home, boolean automatic) {
         SharedPreferences prefs = SelfUpdate.prefs(home);
         String version = SelfUpdate.available(home);
         if (version == null || !visible(home)) return;
-        if (automatic && (!automaticAllowed(home, prefs)
+        if (automatic && (!SelfUpdate.fresh(prefs, System.currentTimeMillis()) || !automaticAllowed(home, prefs)
                 || version.equals(prefs.getString("automatic_attempt", "")))) return;
         if (!home.getPackageManager().canRequestPackageInstalls()) {
-            if (!automatic) requestInstallAccess(home);
+            if (!automatic) {
+                pending = new Request(version, prefs.getString("digest", ""),
+                        android.os.SystemClock.elapsedRealtime(), true);
+                requestInstallAccess(home);
+            }
             return;
         }
         requester = new WeakReference<>(home);
+        if (!version.equals(confirmationVersion)
+                || !prefs.getString("digest", "").equals(prefs.getString("session_digest", ""))) confirmation = null;
         if (!automatic && confirmation != null) {
             showConfirmation(home);
             return;
@@ -75,7 +128,7 @@ public final class SweepInstaller extends BroadcastReceiver {
         WORKER.execute(() -> {
             try {
                 int id = stage(app, offer, version, automatic);
-                home.runOnUiThread(() -> commit(home, id, version, automatic));
+                home.runOnUiThread(() -> commit(home, id, version, (String) offer.get("digest"), automatic));
             } catch (Exception e) {
                 home.runOnUiThread(() -> {
                     busy = false;
@@ -181,11 +234,12 @@ public final class SweepInstaller extends BroadcastReceiver {
         if (total != size || !actual.toString().equals(expected)) throw new IOException("APK verification failed");
     }
 
-    private static void commit(Activity home, int id, String version, boolean automatic) {
+    private static void commit(Activity home, int id, String version, String digest, boolean automatic) {
         PackageInstaller installer = home.getPackageManager().getPackageInstaller();
         SharedPreferences prefs = SelfUpdate.prefs(home);
         try (PackageInstaller.Session session = installer.openSession(id)) {
-            if (!visible(home) || !version.equals(SelfUpdate.available(home)) || (automatic && !automaticAllowed(home, prefs))) {
+            if (!visible(home) || !version.equals(SelfUpdate.available(home))
+                    || !digest.equals(prefs.getString("digest", "")) || (automatic && !automaticAllowed(home, prefs))) {
                 session.abandon();
                 busy = false;
                 if (automatic) prefs.edit().remove("automatic_attempt").apply();
@@ -194,7 +248,8 @@ public final class SweepInstaller extends BroadcastReceiver {
             Intent result = new Intent(home, SweepInstaller.class).setAction("com.sweepmytv.launcher.UPDATE_RESULT");
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-            prefs.edit().putInt("session", id).apply();
+            prefs.edit().putInt("session", id).putString("session_version", version)
+                    .putString("session_digest", digest).apply();
             session.commit(PendingIntent.getBroadcast(home, id, result, flags).getIntentSender());
         } catch (Exception e) {
             busy = false;
@@ -211,13 +266,19 @@ public final class SweepInstaller extends BroadcastReceiver {
         Activity home = requester.get();
         busy = false;
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            confirmationVersion = prefs.getString("session_version", "");
+            if (!confirmationVersion.equals(SelfUpdate.available(c))
+                    || !prefs.getString("session_digest", "").equals(prefs.getString("digest", ""))) {
+                confirmation = null;
+                return;
+            }
             confirmation = result.getParcelableExtra(Intent.EXTRA_INTENT);
             if (manualRequest && confirmation != null && visible(home)) showConfirmation(home);
             else if (visible(home)) toast(home, "Android needs confirmation. Select Install update in Sweep TV.");
             return;
         }
         confirmation = null;
-        prefs.edit().remove("session").apply();
+        prefs.edit().remove("session").remove("session_version").remove("session_digest").apply();
         if (visible(home)) toast(home, status == PackageInstaller.STATUS_SUCCESS ? "Sweep TV updated"
                 : "Update wasn’t installed. Select Install update to retry.");
     }

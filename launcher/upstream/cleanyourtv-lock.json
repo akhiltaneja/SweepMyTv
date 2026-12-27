@@ -1,9 +1,9 @@
 {
   "repository": "Gathin23/cleanyourtv",
-  "release": "v3.7.0",
-  "commit": "e48b61303a96f5b1af30b9b879355d3d8863c72a",
-  "reviewed_on": "2026-12-19",
-  "review_scope": "Reviewed Home handover, service recovery and network callbacks. Sweep TV guards stale callbacks and frees activity workers on teardown.",
+  "release": "v3.8.0",
+  "commit": "2e51b2920d3c1162cdc1cbbcb760ff745a34e29a",
+  "reviewed_on": "2026-12-27",
+  "review_scope": "Reviewed Home key handling, network lookup, service recovery and launcher handover. Sweep TV retains its own D-pad pacing and verified Home setup.",
   "components": [
     {
       "name": "ServiceRepair",
@@ -17,17 +17,17 @@
     {
       "name": "Home network manager context",
       "upstream_path": "launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java",
-      "upstream_sha256": "8f9bf59bcbfb6b6247291efc1339aaa105b5a1538650249b14cf2c2a79ebaa5e",
-      "upstream_git_blob": "dcb117036db401a17bf5866d9654cebe186e0904",
+      "upstream_sha256": "1bcd07cf1e432af64c31b8b53751d7acbc182ae4c7764826fad06904288a893c",
+      "upstream_git_blob": "6737016079ad926f08b5c5a6d65f71518674599e",
       "local_path": "app/src/main/java/com/sweepmytv/launcher/HomeActivity.java",
-      "local_sha256": "77b88b226015e3bf7ec4eac9012c7f0a9cb1e3fe6675f8f52749312994e71796",
+      "local_sha256": "31c6da98bd1037f12bb85c5924364cb05c185db3154b63964a3b750864d29917",
       "disposition": "Application-context network lookup retained. Sweep TV drops its detached bitmap cache under memory pressure and converts wallpaper to sRGB on decode."
     },
     {
       "name": "Verified Home handover",
       "upstream_path": "launcher/build-and-install.sh",
-      "upstream_sha256": "9d27df77d850942a596f278e236b7b62d91932381162ca658eb8a01c3c3e8cfd",
-      "upstream_git_blob": "34918724661c9b274c1b8845f875af0d40e92771",
+      "upstream_sha256": "3dc47daba460a65ae884eac6986463cc14b06f27524df3862bc41bc278759ac9",
+      "upstream_git_blob": "cf8ea506ee1225d50bfc1cc39f55b58c094e6b40",
       "local_path": "setup-tv.py",
       "local_sha256": "1b4755c14862627ee426871059b1acc7e3197ee7a0759873c5c2963e7d1acbc2",
       "disposition": "Sweep TV retains its verified Home handover and rollback. Its installer does not disable a stock launcher or change application identity."

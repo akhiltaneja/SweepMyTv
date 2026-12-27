@@ -69,3 +69,21 @@ No timer swaps images under the remote's focus. Artwork rotation does not change
 release dates, the recommendation identity, or the Recently released category.
 No impression/click tracking or user data upload is introduced. Rotation alone
 does not establish which picture a person prefers.
+
+## Profile choices and scrolling in .213
+
+Hold OK on a recommendation and choose **Remove from recommendations**.
+To undo it, go to **Content settings → Hidden titles** and select the title.
+This affects the active Sweep profile on this TV. Actual Continue Watching
+entries still use **Remove from Continue**, independently of recommendations.
+
+**Change poster** switches between two locally available portrait variants.
+A manual choice overrides automatic rotation for that profile. If the preferred
+file is evicted, an available portrait can stand in until it returns. Clearing
+the image cache leaves the profile choices intact. Clearing app data removes them.
+
+Visible reels prepare up to two adjacent posters on either side. With a 1 MiB
+cache and at least 96 MiB available, only the focused reel prepares one per
+side. The launcher stops speculative decoding on a memory trim. Network chart
+upgrades still require visible cards. Replacing a preview keeps its image up
+until the same title's new poster decodes. Recycled cards clear unrelated art.

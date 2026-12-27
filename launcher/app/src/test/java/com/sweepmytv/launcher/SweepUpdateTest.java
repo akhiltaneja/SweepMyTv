@@ -23,6 +23,65 @@ public class SweepUpdateTest {
     private static final String HASH = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     private static final String TAG = "v1.3.0-sweep.196";
 
+    @Test public void snoozeIsPerReleaseAndNoStaleOfferCanPrompt() {
+        var prefs = SelfUpdate.prefs(RuntimeEnvironment.getApplication());
+        long hour = 3600_000L, now = 50 * hour;
+        assertFalse(SelfUpdate.promptDue(prefs, TAG, now));
+        prefs.edit().putLong("checked", now).apply();
+        assertTrue(SelfUpdate.promptDue(prefs, TAG, now));
+        SelfUpdate.prompted(prefs, TAG, now);
+        assertFalse(SelfUpdate.promptDue(prefs, TAG, now + hour));
+        assertTrue(SelfUpdate.promptDue(prefs, "newer", now + hour));
+        assertFalse(SelfUpdate.promptDue(prefs, "newer", now + 6 * hour));
+        prefs.edit().putLong("checked", now + 23 * hour).apply();
+        assertFalse(SelfUpdate.promptDue(prefs, TAG, now + 23 * hour));
+        assertTrue(SelfUpdate.promptDue(prefs, TAG, now + 24 * hour));
+        assertFalse(SelfUpdate.promptDue(prefs, null, now + 24 * hour));
+    }
+
+    @Test public void homeShowsAChoiceAndLaterKeepsTheBellWithoutStartingAnInstall() {
+        var controller = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().visible();
+        var activity = controller.get();
+        controller.windowFocusChanged(true);
+        var prefs = SelfUpdate.prefs(activity);
+        prefs.edit().putString("tag", "v1.3.0-sweep.9999").putLong("checked", System.currentTimeMillis())
+                .putString("digest", HASH).putLong("bytes", 3).apply();
+        SweepInstaller.offer(activity);
+        var dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dialog);
+        assertEquals("Update now", dialog.getButton(-1).getText().toString());
+        assertEquals("Later", dialog.getButton(-2).getText().toString());
+        dialog.getButton(-2).performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        SweepInstaller.offer(activity);
+        assertFalse(dialog.isShowing());
+        assertSame(dialog, org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNotNull(SelfUpdate.available(activity));
+        assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void updateNowOpensSourceAccessOnceAndBackingOutDoesNotLoop() {
+        var controller = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().visible();
+        var activity = controller.get();
+        controller.windowFocusChanged(true);
+        SelfUpdate.prefs(activity).edit().putString("tag", "v1.3.0-sweep.9999")
+                .putLong("checked", System.currentTimeMillis()).putString("digest", HASH).putLong("bytes", 3).apply();
+        SweepInstaller.offer(activity);
+        var dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        dialog.getButton(-1).performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        var settings = Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(settings);
+        assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, settings.getAction());
+        assertEquals("package:" + activity.getPackageName(), settings.getDataString());
+        SweepInstaller.resumeAfterAccess(activity);
+        SweepInstaller.offer(activity);
+        assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
+        assertFalse(dialog.isShowing());
+        controller.pause().stop().destroy();
+    }
+
     @Test public void eligibleReleaseNeedsAnOfficialBoundedAssetAndClearsAfterUpgradeOrWithdrawal() throws Exception {
         Context c = RuntimeEnvironment.getApplication();
         PackageInfo current = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);

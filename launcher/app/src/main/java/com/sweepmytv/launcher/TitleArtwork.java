@@ -108,8 +108,20 @@ final class TitleArtwork {
     static void fillCatalogPosters(List<Trending.Pick> entries, Function<Trending.Pick, Trending.Pick> lookup,
                                    Function<String, File> loadPoster) {
         for (Trending.Pick entry : entries) {
-            if (entry.regionalPortraitChecked || ContinueOptions.isYouTube(entry.pkg) || ArtworkAssets.portrait(entry.poster)
+            if (ContinueOptions.isYouTube(entry.pkg) || ArtworkAssets.portrait(entry.poster)
                     || ArtworkAssets.portrait(entry.image)) continue;
+            if (entry.regionalPortraitChecked) {
+                if (!entry.allowExactCachedCover) continue;
+                String provider=ManagedCatalog.providerForPackage(entry.pkg);
+                String id=RegionalPortraits.providerId(provider,entry.intentUri);
+                if (id.isEmpty()) continue;
+                Trending.Pick match=lookup.apply(entry);
+                if (match!=null && entry.pkg.equals(match.pkg) && id.equals(RegionalPortraits.providerId(provider,match.intentUri))
+                        && (entry.mediaKind.isEmpty() || entry.mediaKind.equals(match.kind))
+                        && (entry.year.isEmpty() || entry.year.equals(match.year))
+                        && ArtworkAssets.portrait(match.poster)) entry.poster=match.poster;
+                continue;
+            }
             Trending.Pick title = isPrimeGrandTour(entry) ? null : lookup.apply(entry);
             File poster = title == null ? null : title.poster;
             if (!ArtworkAssets.portrait(poster)) {

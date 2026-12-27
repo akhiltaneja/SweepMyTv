@@ -22,6 +22,25 @@ import org.robolectric.annotation.GraphicsMode;
 @Config(sdk=29, qualifiers="w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PicksRowTest {
+    @Test public void rapidTapsCannotQueueSeveralRevolutionsBehindFocus() {
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        PicksRow row = new PicksRow(activity, null);
+        List<View> views = new ArrayList<>();
+        for (int i = 0; i < 12; i++) views.add(new View(activity));
+        row.setItems(views, 3, 0);
+        int slot = PicksRow.SMALL_W + PicksRow.GAP;
+        for (int direction : new int[]{1, -1}) {
+            for (int i = 0; i < 40; i++) {
+                int next = Math.floorMod(row.anchor() + direction, 3);
+                row.setAnchor(next, true, direction);
+                assertEquals(next, row.anchor());
+                assertTrue(Math.abs(row.camera().target - row.camera().value) <= slot);
+            }
+            for (int frame = 0; frame < 45; frame++) row.advance(1f / 60);
+            assertTrue(row.camera().settled());
+        }
+    }
+
     @Test public void longShelfReusesSlotsAcrossWrapReversalAndTabJumps() {
         Activity activity = Robolectric.buildActivity(Activity.class).get();
         PicksRow row = new PicksRow(activity, null);

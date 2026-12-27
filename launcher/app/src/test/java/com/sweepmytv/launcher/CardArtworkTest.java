@@ -47,6 +47,96 @@ public class CardArtworkTest {
         worker(images).submit(()->{}).get(10,TimeUnit.SECONDS);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
+    @Test public void adjacentReelCardsAreReadyBeforeEntryAndWarmRebindSkipsText() throws Exception {
+        var controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        Activity activity = controller.get();
+        PicksRow row = new PicksRow(activity, null);
+        activity.setContentView(row);
+        row.setLooping(false);
+        java.util.List<android.view.View> cards = new java.util.ArrayList<>();
+        for (int i = 0; i < 14; i++) cards.add(new ImageView(activity));
+        row.setItems(cards, 0);
+        row.measure(android.view.View.MeasureSpec.makeMeasureSpec(1920, 1073741824), 0);
+        row.layout(0, 0, 1920, row.getMeasuredHeight());
+        ImageView next = (ImageView) cards.get(7), far = (ImageView) cards.get(13);
+        android.view.View text = new android.view.View(activity);
+        File red = image(Color.RED);
+        try (CardArtwork images = new CardArtwork()) {
+            assertFalse(next.getGlobalVisibleRect(new Rect()));
+            images.bind(next, red, 200, 300, true, true, true, null, text);
+            images.bind(far, image(Color.BLUE), 200, 300, true, true, true, null, new android.view.View(activity));
+            images.refreshVisible();
+            flush(images);
+            assertNotNull(next.getDrawable());
+            assertNull(far.getDrawable());
+            images.clear(next);
+            images.bind(next, red, 200, 300, true, true, true, null, text);
+            assertNotNull(next.getDrawable());
+            assertEquals(android.view.View.INVISIBLE, text.getVisibility());
+            assertFalse(next.getGlobalVisibleRect(new Rect()));
+            images.setBudget(new ArtworkBudget(144L * ArtworkBudget.MIB, ArtworkBudget.MIB));
+            images.refreshVisible();
+            assertNull(next.getDrawable());
+            images.focus(cards.get(0));
+            images.refreshVisible();
+            assertNotNull(next.getDrawable());
+            images.setBudget(new ArtworkBudget(0, ArtworkBudget.MIB));
+            images.refreshVisible();
+            assertNull(next.getDrawable());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    @Test public void sameTitleKeepsPreviewWhileRecycledCardClearsImmediately() throws Exception {
+        var controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        Activity activity = controller.get();
+        ImageView view = new ImageView(activity);
+        android.view.View label = new android.view.View(activity);
+        activity.setContentView(view);
+        view.layout(0, 0, 200, 300);
+        Trending.Pick first = new Trending.Pick();
+        try (CardArtwork images = new CardArtwork()) {
+            images.bind(view, image(Color.RED), 200, 300, true, true, true, null, label, first);
+            images.refreshVisible();
+            flush(images);
+            images.bind(view, image(Color.BLUE), 200, 300, true, true, true, null, label, first);
+            assertEquals(Color.RED, ((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(10, 10));
+            assertEquals(android.view.View.INVISIBLE, label.getVisibility());
+            images.refreshVisible();
+            flush(images);
+            assertEquals(Color.BLUE, ((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(10, 10));
+            images.bind(view, image(Color.GREEN), 200, 300, true, true, true, null, label, new Trending.Pick());
+            assertNull(view.getDrawable());
+            assertEquals(android.view.View.VISIBLE, label.getVisibility());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    @Test public void profilePosterAndHideChoicesSurviveNewCardsAndMissingFiles() throws Exception {
+        var context = RuntimeEnvironment.getApplication();
+        TitlePreferences first = new TitlePreferences(context);
+        Trending.Pick pick = new Trending.Pick();
+        pick.title = "Film"; pick.kind = "movie"; pick.externalId = "tt1234567";
+        pick.catalogPoster = pick.poster = image(Color.RED);
+        pick.alternatePoster = image(Color.BLUE);
+        assertTrue(first.changePoster(pick));
+        assertEquals(pick.alternatePoster, first.poster(pick));
+        first.hide(pick);
+        Trending.Pick other = Recommendations.copy(pick, "", "different row");
+        other.pkg = "another.app";
+        other.title = "Localized title";
+        assertTrue(TitlePreferences.excluded(new TitlePreferences(context).hidden.keySet(), other));
+        assertEquals(pick.alternatePoster, new TitlePreferences(context).poster(other));
+        String second = Profiles.add(context, "Second");
+        assertTrue(Profiles.switchTo(context, second));
+        TitlePreferences choices = new TitlePreferences(context);
+        assertTrue(choices.hidden.isEmpty());
+        assertEquals(pick.catalogPoster, choices.poster(other));
+        assertTrue(Profiles.switchTo(context, first.profile));
+        assertTrue(pick.alternatePoster.delete());
+        assertFalse(first.canChange(other));
+        assertEquals(pick.catalogPoster, first.poster(other));
+        assertTrue(TitlePreferences.excluded(new TitlePreferences(context).hidden.keySet(), other));
+    }
+
     @Test public void displaySizeCopySurvivesOriginalUnavailabilityAndNewArtUsesANewKey() throws Exception {
         File directory=directory(),red=image(Color.RED);
         Bitmap first=CardArtwork.thumbnail(directory,"original-red",red,200,300,false,true);

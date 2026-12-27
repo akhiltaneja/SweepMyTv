@@ -165,6 +165,9 @@ public class HomeActivity extends Activity {
     /** When a remote key last moved focus, and whether a channel update is waiting for the remote to go still. */
     private long lastKeyAt;
     private long discardVerticalEventsBefore;
+    private static final long HORIZONTAL_REPEAT_MS = 160;
+    private int horizontalKey, horizontalDevice;
+    private long horizontalDownTime, lastHorizontalMove, discardHorizontalEventsBefore;
     private final java.util.concurrent.ThreadPoolExecutor channelWorker = new java.util.concurrent.ThreadPoolExecutor(
             1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
             new java.util.concurrent.LinkedBlockingQueue<>(),
@@ -203,8 +206,6 @@ public class HomeActivity extends Activity {
     private int menuMode = MENU_PLAIN;
     private List<Channels.Channel> editList, beforeEdit;
     private boolean menuMoving, channelsEdited;
-    /** The arrow being handled is a repeat from holding it down: menus then stop at their ends instead of wrapping. */
-    private boolean heldKey;
 
     // Picks for the three tabs, and what the row shows now.
     private Trending trending;
@@ -221,6 +222,7 @@ public class HomeActivity extends Activity {
     private List<Trending.Pick> watchNextPicks = new ArrayList<>(), recentPicks = new ArrayList<>(),
             trendPicks = new ArrayList<>(), indiaPicks = new ArrayList<>(), rowPicks = new ArrayList<>();
     private List<Trending.Pick> continueSessions = Collections.emptyList(), continueHistory = Collections.emptyList();
+    private List<Trending.Pick> watchSuggestions=Collections.emptyList();
     private List<Trending.Pick> recommendationCatalog=new ArrayList<>();
     private int[] reelStarts = new int[TAB_IDS.length];
     private long recommendationWindow = Long.MIN_VALUE;
@@ -244,6 +246,7 @@ public class HomeActivity extends Activity {
     private final TitleLinks titleLinks = new TitleLinks();
     private final ExecutorService titleLinkWorker = Executors.newSingleThreadExecutor();
     private TitleDetailsDialog titleDialog;
+    private TitlePreferences titles;
     private final CardArtwork cardArtwork = new CardArtwork();
 
     // Focus.
@@ -394,6 +397,7 @@ public class HomeActivity extends Activity {
         // restore-settings.sh pushed a backup: apply it before anything reads the settings.
         if (Backup.restoreIfPresent(this)) Toast.makeText(this, "Settings restored from the backup", Toast.LENGTH_LONG).show();
         else if (getIntent().getBooleanExtra(Backup.EXTRA_BACKUP, false)) Backup.save(this);  // asked before Sweep TV was running
+        titles = new TitlePreferences(this);
         setContentView(R.layout.activity_home);
         weigh(this::findViewById, R.id.big_weather, 500, R.id.big_time, 400,
                 R.id.big_ampm, 500, R.id.big_date, 500, R.id.all_apps_label, 600, R.id.move_hint, 450);
@@ -1293,7 +1297,7 @@ public class HomeActivity extends Activity {
         HomeRows.Request request = new HomeRows.Request(now, catalog, history, new ArrayList<>(apps),
                 new HashSet<>(contentLanguages), new HashSet<>(visibleApps),
                 new HashSet<>(prefs.getStringSet(SectionOptions.HIDDEN, Collections.emptySet())),
-                region, reviewRegion, catalogEngine, weather.widgetLocationKey(), minimumImdb,
+                titles.hidden.keySet(), region, reviewRegion, catalogEngine, weather.widgetLocationKey(), minimumImdb,
                 imdbMinimumTitles, recommended, releases, imdbMoviesEnabled, imdbShowsEnabled,
                 showBrief ? brief : null, f1 ? state : null, showCricket ? new ArrayList<>(cricketShown()) : null,
                 musicRow);
@@ -1332,6 +1336,7 @@ public class HomeActivity extends Activity {
         if(atRow!=null){List<Trending.Pick> items=chanRows.get(chanIdx).items;if(chanCol[chanIdx]<items.size())atCard=cardKey(items.get(chanCol[chanIdx]));}
         chanSignature=prepared.signature;buildChannelRows(list,prepared.signatures);
         refreshAppSectionStatuses();
+        if (inRows && chanRows.isEmpty()) focusDock(dockIdx);
         if(inRows&&!chanRows.isEmpty()){
             int r=Math.min(chanIdx,chanRows.size()-1);
             for(int i=0;i<chanRows.size();i++)if(chanRows.get(i).key.equals(atRow))r=i;
@@ -1762,12 +1767,12 @@ public class HomeActivity extends Activity {
         setPosterLabel(placeholder, p);
         View oldProgress = card.findViewWithTag("poster-progress");
         if (oldProgress != null) card.removeView(oldProgress);
-        File art = ArtworkAssets.titlePoster(p);
+        File art = titles.poster(p);
         String chartUrl = ImdbPosters.source(p);
         card.setTag(R.id.ambient_artwork, art);
         if (art != null || chartUrl != null) {
             cardArtwork.bind(img, art, px(POSTER_W * 1.08f), px(POSTER_H * 1.08f),
-                    true, true, false, chartUrl, placeholder);
+                    true, true, false, chartUrl, placeholder, p);
         } else if (img.getTag(R.id.img_state) != null) {
             cardArtwork.clear(img);
         }
@@ -1881,7 +1886,18 @@ public class HomeActivity extends Activity {
     }
 
     private List<Trending.Pick> picksFor(int t) {
-        if (t == 0) return ContinueOptions.showTab(this) ? recentPicks : Collections.emptyList();
+        if (t == 0) {
+            if (!ContinueOptions.showTab(this)) return Collections.emptyList();
+            if (watchSuggestions.isEmpty() || recentPicks.size()>=8 || watchNextPermissionMissing()
+                    || !prefs.getBoolean("recommendations",true)) return recentPicks;
+            List<Trending.Pick> combined=new ArrayList<>(recentPicks);
+            for (Trending.Pick p:watchSuggestions) {
+                if (combined.size()>=8) break;
+                if (recentPicks.stream().noneMatch(h->h.pkg.equals(p.pkg)
+                        && Recommendations.normalize(h.title).equals(Recommendations.normalize(p.title)))) combined.add(p);
+            }
+            return combined;
+        }
         if (!discoveryTabEnabled(t)) return Collections.emptyList();
         return t == TAB_TRENDING ? trendPicks : indiaPicks;
     }
@@ -2064,17 +2080,17 @@ public class HomeActivity extends Activity {
 
     private void refreshReelPosters() {
         for (int i = 0; i < picksRow.getChildCount() && !rowPicks.isEmpty(); i++) {
-            bindReelPoster(picksRow.getChildAt(i), rowPicks.get(i % rowPicks.size()));
+            bindReelPoster(picksRow.getChildAt(i), rowPicks.get(picksRow.titleAtSlot(i)));
         }
     }
 
     private void bindReelPoster(View item, Trending.Pick pick) {
-        File portrait = ArtworkAssets.titlePoster(pick);
+        File portrait = titles.poster(pick);
         ImageView poster = item.findViewWithTag("poster");
         View placeholder = item.findViewWithTag("catalog_placeholder");
         item.setTag(R.id.ambient_artwork, portrait);
         if (portrait != null) cardArtwork.bind(poster, portrait, px(PicksRow.SMALL_W), px(PicksRow.CARD_H),
-                true, true, true, null, placeholder);
+                true, true, true, null, placeholder, pick);
         else if (poster.getTag(R.id.img_state) != null) cardArtwork.clear(poster);
     }
 
@@ -2094,6 +2110,14 @@ public class HomeActivity extends Activity {
             return;
         }
         Trending.Pick pick = rowPicks.get(anchor);
+        if (inFront && zone==Z_PICKS) {
+            ShelfHistory.mark(this,pick);
+            if (pick.sweep) root.postDelayed(()->{
+                if (!isDestroyed() && inFront && zone==Z_PICKS && anchor==picksRow.anchor()
+                        && anchor<rowPicks.size() && rowPicks.get(anchor)==pick)
+                    trending.focusArtwork(pick,this::refreshReelPosters);
+            },300);
+        }
         pickCaptionTitle.setText(pick.title);
         String details = pick.displayMeta();
         if (RecentStore.TAB.equals(pick.tab)) {
@@ -2295,8 +2319,11 @@ public class HomeActivity extends Activity {
     private void updateRatedDiscovery(long now) {
         int minimum = minimumImdbRating();
         List<Trending.Pick> rated = new ArrayList<>(recommendationCatalog);
-        rated.removeIf(pick -> !Recommendations.meetsImdbMinimum(pick, minimum));
+        rated.removeIf(pick -> TitlePreferences.excluded(titles.hidden.keySet(), pick)
+                || !Recommendations.meetsImdbMinimum(pick, minimum));
+        ShelfHistory.apply(this,rated,now);
         Recommendations.Discovery picks = Recommendations.discovery(rated, now, discoveryTabEnabled(2));
+        watchSuggestions=Recommendations.watchNext(rated,recentPicks,picks,now);
         trendPicks = picks.trending();
         indiaPicks = picks.released();
         pickWindow = Recommendations.window(now);
@@ -2346,6 +2373,7 @@ public class HomeActivity extends Activity {
         View old = focusedView;
         if (old != null && old != v) setFocusScale(old, 1f, animate);
         focusedView = v;
+        cardArtwork.focus(v);
         ring.setCompact(dockIconShape() != 0 && (zone == Z_DOCK || (zone == Z_MENU && dockMenu)));
         if (old instanceof FormulaOneCard || v instanceof FormulaOneCard) updateFocusAccent();
         ringRadius = px(radiusDp);
@@ -2498,6 +2526,7 @@ public class HomeActivity extends Activity {
         scrollPage(0);
         boolean moved = animate && i != picksRow.anchor();
         moveReel(i, moved, direction);
+        if (!moved && i>=0 && i<rowPicks.size()) updatePickCaption(i);
         updateAmbient();
         boolean animateFocus = animate;
         setFocus(picksRow.anchorCard(), 1f, 14, animateFocus);
@@ -2623,6 +2652,37 @@ public class HomeActivity extends Activity {
         return true;
     }
 
+    /** A hold has no timer or queue. Only fresh events from this press can take another step. */
+    private boolean acceptHorizontalPress(KeyEvent event, long now) {
+        int key = event.getKeyCode();
+        long when = event.getEventTime();
+        boolean samePress = key == horizontalKey && event.getDeviceId() == horizontalDevice
+                && event.getDownTime() == horizontalDownTime;
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            if (samePress) horizontalKey = 0;
+            return true;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        if (when > 0 && when < discardHorizontalEventsBefore) return false;
+        if (event.getRepeatCount() > 0 || samePress) {
+            // Pace by delivery time too, so a backed-up input queue cannot catch up in a burst.
+            if (!samePress) return false;
+            if (when > 0 && now - when >= HORIZONTAL_REPEAT_MS) {
+                discardHorizontalEventsBefore = now;
+                return false;
+            }
+            if (now - lastHorizontalMove < HORIZONTAL_REPEAT_MS) return false;
+        } else {
+            horizontalKey = key;
+            horizontalDevice = event.getDeviceId();
+            horizontalDownTime = event.getDownTime();
+            // Some remotes send complete down/up pairs on hold. Coalesce only a stale backlog.
+            if (when > 0 && now - when >= HORIZONTAL_REPEAT_MS) discardHorizontalEventsBefore = now;
+        }
+        lastHorizontalMove = now;
+        return true;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
@@ -2633,6 +2693,11 @@ public class HomeActivity extends Activity {
         boolean back = k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE;
         if (!select && !nav && !back) return super.dispatchKeyEvent(e);
         long now = android.os.SystemClock.uptimeMillis();
+        if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (!acceptHorizontalPress(e, now)) return true;
+        } else if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            horizontalKey = 0;
+        }
         if (e.getAction() == KeyEvent.ACTION_DOWN && !moving && !menuMoving && browsingSections()
                 && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)
                 && !acceptSectionPress(e, now)) return true;
@@ -2666,7 +2731,6 @@ public class HomeActivity extends Activity {
             if (holdFired) { holdFired = false; return true; }  // this release just ends the hold
         }
         if (nav && e.getAction() == KeyEvent.ACTION_DOWN) {
-            heldKey = e.getRepeatCount() > 0;
             String before = focusSignature();
             if (moving) moveApp(k); else if (menuMoving) moveMenuRow(k); else move(k);
             if (!before.equals(focusSignature())) navigationSound(k);
@@ -4690,7 +4754,8 @@ public class HomeActivity extends Activity {
         menuTile = picksRow.anchorCard();
         menuClosed = () -> focusPicks(anchor);
         addRow("Set up Continue Watching", null, this::openContinueSettings, false);
-        addRow("Remove from Continue", null, () -> removeFromContinue(p), false);
+        if (!recentPicks.contains(p) && TitlePreferences.id(p) != null) addTitleActions(p);
+        else addRow("Remove from Continue", null, () -> removeFromContinue(p), false);
         Intent app = p.pkg == null ? null : pm.getLeanbackLaunchIntentForPackage(p.pkg);
         if (app != null) addRow("Open " + Channels.label(pm, p.pkg), null, () -> start(app), false);
         showMenu(320);
@@ -5100,6 +5165,7 @@ public class HomeActivity extends Activity {
         addRow("Recommendation Engine", displayed.isEmpty() || active.equals(displayed) ? active : active + " · " + displayed,
                 this::openRecommendationEngine, false);
         addRow("Minimum IMDb rating", imdbRatingLabel(minimumImdbRating()), this::openMinimumImdbRating, false);
+        if (!titles.hidden.isEmpty()) addRow("Hidden titles", String.valueOf(titles.hidden.size()), this::openHiddenTitles, false);
         addPhoneSettingsShortcut();
         showMenu(690);
         if (!splitSettings) menuOpener = this::openContentSettings;
@@ -5677,15 +5743,72 @@ public class HomeActivity extends Activity {
         return trending.languages().isEmpty() ? "No titles available" : "No verified matches";
     }
 
+    private void refreshTitleChoices() {
+        titles = new TitlePreferences(this);
+        updateRatedDiscovery();
+        buildPicksRow(picksRow.anchor(), true);
+        refocusChannels = true;
+        showChannels(appChannels);
+    }
+
+    private void openHiddenTitles() {
+        beginSettingsMenu(settingsAt, "Hidden titles");
+        titles.hidden.entrySet().stream().sorted(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER))
+                .forEach(entry -> addRow(entry.getValue(), "Restore", () -> {
+                    titles.restore(entry.getKey());
+                    refreshTitleChoices();
+                    if (titles.hidden.isEmpty()) back();
+                    else refreshSettingsPage("Hidden titles", this::openHiddenTitles);
+                }, true));
+        showMenu(590);
+    }
+
+    private void addTitleActions(Trending.Pick pick) {
+        String id = TitlePreferences.id(pick);
+        if (id == null) return;
+        addRow("Remove from recommendations", null, () -> {
+            titles.hide(pick);
+            refreshTitleChoices();
+            Toast.makeText(this, "Hidden for this profile. Restore in Content settings.", Toast.LENGTH_SHORT).show();
+        }, false);
+        if (titles.canChange(pick)) addRow("Change poster", null, () -> {
+            if (!titles.changePoster(pick)) {
+                Toast.makeText(this, "Another poster is no longer available.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            refreshReelPosters();
+            for (Channels.Channel channel : chanRows) {
+                PicksRow reel = channelViews.get(channel.key).reel;
+                if (reel == null) continue;
+                for (int slot = 0; slot < reel.getChildCount(); slot++) {
+                    Trending.Pick item = channel.items.get(reel.titleAtSlot(slot));
+                    if (id.equals(TitlePreferences.id(item)))
+                        bindChannelPoster((FrameLayout) reel.getChildAt(slot), item);
+                }
+            }
+            updateAmbient();
+        }, false);
+    }
+
     private void openSectionMenu() {
         if(chanIdx>=chanRows.size())return;
         final int row=chanIdx,col=chanCol[row];final Channels.Channel section=chanRows.get(row);
-        beginMenu(P_CONTROL,section.title);menuTile=channelCardAt(row,col);menuClosed=()->{if(row<chanRows.size())focusChan(row,col);else focusDock(dockIdx);};
+        Trending.Pick pick = section.items.get(col);
+        beginMenu(P_CONTROL, TitlePreferences.id(pick) == null ? section.title : pick.title);
+        menuTile=channelCardAt(row,col);menuClosed=()->{if(row<chanRows.size())focusChan(row,col);else focusDock(dockIdx);};
+        addTitleActions(pick);
         addRow("Remove section from Home","Restore in Settings",()->{focusDock(dockIdx);setSectionVisibility(section.key,false);Toast.makeText(this,section.title+" hidden",Toast.LENGTH_SHORT).show();},false);
         addRow("Home Page Widgets",null,this::openHomePageWidgets,false);showMenu(430);
     }
     private void openDiscoveryMenu() {
-        beginMenu(P_CONTROL,"Discovery shelf");
+        int anchor = picksRow.anchor();
+        Trending.Pick pick = zone == Z_PICKS && anchor < rowPicks.size() ? rowPicks.get(anchor) : null;
+        beginMenu(P_CONTROL, pick == null ? "Discovery shelf" : pick.title);
+        if (pick != null) {
+            menuTile = picksRow.anchorCard();
+            menuClosed = () -> focusPicks(anchor);
+            addTitleActions(pick);
+        }
         if (ContinueOptions.showTab(this)) addRow("Set up Continue Watching", null, this::openContinueSettings, false);
         if (discoveryTabEnabled(TAB_TRENDING) || discoveryTabEnabled(2)) addRow("Hide Trending and recent tabs", null, () -> {
             forYou = false;
@@ -5696,6 +5819,18 @@ public class HomeActivity extends Activity {
         }, false);
         addRow("Home Page Widgets",null,this::openHomePageWidgets,false);showMenu(400);
     }
+    // Avoid taking a remote press intended for a title or a settings dialog.
+    private final Runnable offerSweepUpdate = new Runnable() {
+        @Override public void run() {
+            if (!inFront || !SweepInstaller.visible(HomeActivity.this) || firstSetupPending || zone == Z_MENU) return;
+            if (moving || pressedHere != 0 || android.os.SystemClock.uptimeMillis() - lastKeyAt < 3000) {
+                root.postDelayed(this, 3200);
+                return;
+            }
+            SweepInstaller.offer(HomeActivity.this);
+        }
+    };
+
     private boolean checkingSweepUpdate;
     private String sweepUpdateResult = "";
     private TextView sweepUpdateFeedback;
@@ -7002,6 +7137,11 @@ public class HomeActivity extends Activity {
         homeStarted = true;
         needsArtworkBudget = true;
         cardArtwork.resume();
+        if (!titles.profile.equals(Profiles.active(this))) {
+            chanSignature = null;
+            for (ChannelViews row : channelViews.values()) row.signature = null;
+            refreshTitleChoices();
+        }
         ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);
         netCallback = new ConnectivityManager.NetworkCallback() {
             private void publish(NetworkCapabilities caps) {
@@ -7273,8 +7413,10 @@ public class HomeActivity extends Activity {
             showSettingsHeading();
         }
         pressedHere = 0;
+        horizontalKey = 0;
         SleepService.learn(null);
         inFront = false;
+        root.removeCallbacks(offerSweepUpdate);
         root.removeCallbacks(refreshChangedApps);
         scheduleHomeShelfRotation();
         root.removeCallbacks(checkService);
@@ -7356,13 +7498,12 @@ public class HomeActivity extends Activity {
         marketQuotes.refresh(this::showMarket);
         // Only the Sweep TV release channel may notify here; dependency checks run during maintenance.
         background.execute(() -> {
-            boolean news = SelfUpdate.checkIfStale(this);
+            SelfUpdate.checkIfStale(getApplicationContext());
             runOnUiThread(() -> {
                 if (!inFront || !SweepInstaller.visible(this)) return;
                 onUpdates();
-                if (news) Toast.makeText(this, "Sweep TV update available. Open the bell to install it.",
-                        Toast.LENGTH_LONG).show();
-                if (sweepUpdate() != null) SweepInstaller.start(this, true);
+                root.removeCallbacks(offerSweepUpdate);
+                if (sweepUpdate() != null) root.postDelayed(offerSweepUpdate, 3500);
             });
         });
         if (prefs.getBoolean("youtube_art", false)) RecentStore.upgradeArtwork(this, () -> {
@@ -7376,6 +7517,7 @@ public class HomeActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         homeWindowFocused = hasFocus;
+        if (!hasFocus) horizontalKey = 0;
         scheduleHomeShelfRotation();
         updateDrawerHint();
         // The screensaver or a system dialog took the screen, or gave it back.
@@ -7383,6 +7525,7 @@ public class HomeActivity extends Activity {
         scheduleInsightRotation();
         scheduleMarketRotation();
         if (hasFocus) {
+            SweepInstaller.resumeAfterAccess(this);
             scheduleChangedApps();
             scheduleHomeReturn();
             remindAboutSetup();

@@ -75,8 +75,29 @@ final class ManagedCatalog {
         request.setInstanceFollowRedirects(false);
         request.setConnectTimeout(3500);
         request.setReadTimeout(5000);
+        File target = new File(cache,region+".json");
+        File meta = new File(cache,region+".http.json");
+        JSONObject previous = ArtworkAssets.read(meta);
+        String etag = previous.optString("etag");
+        if (target.isFile() && !etag.isEmpty() && previous.optLong("size")==target.length()
+                && previous.optLong("modified")==target.lastModified()) {
+            try (InputStream stored = new java.io.FileInputStream(target)) {
+                JSONObject checked=readFeed(stored);
+                parseSweep(checked,region,cache);
+                if (!checked.optString("publishedAt").equals(previous.optString("publishedAt")))
+                    throw new IOException("Stale HTTP metadata");
+                request.setRequestProperty("If-None-Match",etag);
+            } catch (Exception invalid) { /* Unconditional recovery. */ }
+        }
+        String nextTag;
         byte[] bytes;
         try {
+            if (request.getResponseCode()==304 && target.isFile()) {
+                if (!isFresh(previous.optString("publishedAt"),System.currentTimeMillis()))
+                    throw new IOException("Waiting for current feed");
+                return;
+            }
+            nextTag=request.getHeaderField("ETag");
             if (request.getResponseCode() != 200) throw new IOException("Sweep TV catalog unavailable");
             try (InputStream input = request.getInputStream()) { bytes = bounded(input); }
         } finally {
@@ -84,6 +105,24 @@ final class ManagedCatalog {
         }
         JSONObject feed = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
         parseSweep(feed, region, cache);
+        String published=feed.optString("publishedAt");
+        if (published.isEmpty() && !previous.optString("publishedAt").isEmpty() && target.isFile()
+                && previous.optLong("modified")==target.lastModified() && previous.optLong("size")==target.length())
+            throw new IOException("Missing publication time");
+        if (!published.isEmpty()) {
+            long incoming=java.time.Instant.parse(published).toEpochMilli();
+            if (incoming>System.currentTimeMillis()+300000L) throw new IOException("Future feed");
+            if (target.isFile()) {
+                long savedAt=0;
+                try (InputStream in=new java.io.FileInputStream(target)) {
+                    JSONObject old=readFeed(in);
+                    parseSweep(old,region,cache);
+                    savedAt=java.time.Instant.parse(old.optString("publishedAt")).toEpochMilli();
+                } catch (Exception corrupt) { /* Replace damaged or legacy cache. */ }
+                if (savedAt>incoming && savedAt<=System.currentTimeMillis()+300000L)
+                    throw new IOException("Older feed");
+            }
+        }
         android.util.AtomicFile file = new android.util.AtomicFile(new File(cache, region + ".json"));
         java.io.FileOutputStream output = file.startWrite();
         try {
@@ -93,6 +132,53 @@ final class ManagedCatalog {
             file.failWrite(output);
             throw error;
         }
+        ArtworkAssets.write(meta,new JSONObject().put("etag",nextTag==null?"":nextTag)
+                .put("publishedAt",published).put("size",target.length()).put("modified",target.lastModified()));
+        if (!isFresh(published,System.currentTimeMillis())) throw new IOException("Waiting for current feed");
+    }
+
+    static boolean isFresh(String published,long now) {
+        if (published.isEmpty()) return true; // v1 legacy
+        try {
+            long stamp=java.time.Instant.parse(published).toEpochMilli();
+            return stamp<=now+300000L && Recommendations.window(stamp)>=Recommendations.window(now-Trending.FEED_PUBLISH_DELAY_MS);
+        } catch (java.time.DateTimeException invalid) { return false; }
+    }
+
+    // A shared optional file for all India TVs. The URL never encodes installed apps or viewing history.
+    static boolean refreshExtra(String region,File cache) {
+        if (!"IN".equals(region)) return false;
+        File target=new File(cache,"IN-more-v1.json");
+        String base=BuildConfig.MANAGED_CATALOG_BASE.replaceAll("/+$","");
+        if (httpsHost(base)==null && !testLoopback(base)) return false;
+        try (InputStream in=new java.io.FileInputStream(new File(cache,"IN.json"))) {
+            String hash=readFeed(in).optString("moreSha256");
+            if (!hash.matches("[0-9a-f]{64}") || hash.equals(ArtworkAssets.fileHash(target))) return false;
+            HttpURLConnection http=(HttpURLConnection)new URL(base+"/IN-more-v1.json").openConnection();
+            http.setInstanceFollowRedirects(false);
+            http.setConnectTimeout(2500);
+            http.setReadTimeout(3500);
+            byte[] bytes;
+            try {
+                if (http.getResponseCode()!=200) return false;
+                try (InputStream body=http.getInputStream()) { bytes=bounded(body); }
+            } finally { http.disconnect(); }
+            parseExtra(bytes,hash,cache);
+            android.util.AtomicFile atomic=new android.util.AtomicFile(target);
+            java.io.FileOutputStream out=atomic.startWrite();
+            try { out.write(bytes); atomic.finishWrite(out); }
+            catch (IOException failure) { atomic.failWrite(out); throw failure; }
+            return true;
+        } catch (Exception unavailable) { return false; }
+    }
+
+    static List<Trending.Pick> parseExtra(byte[] bytes,String hash,File cache) throws Exception {
+        String json=new String(bytes,StandardCharsets.UTF_8);
+        if (bytes.length>MAX_BYTES || !ArtworkAssets.hash(json).equals(hash))
+            throw new IOException("Regional supplement fingerprint mismatch");
+        List<Trending.Pick> more=parseSweep(new JSONObject(json),"IN",cache);
+        if (more.size()>96) throw new IOException("Regional supplement too large");
+        return more;
     }
 
     static List<Trending.Pick> sweep(String region, File cache, AssetManager assets) {
@@ -100,7 +186,14 @@ final class ManagedCatalog {
         Set<String> seen = new HashSet<>();
         android.util.AtomicFile saved = new android.util.AtomicFile(new File(cache, region + ".json"));
         try (InputStream input = saved.openRead()) {
-            addUnique(picks, seen, parseSweep(readFeed(input), region, cache));
+            JSONObject primary=readFeed(input);
+            addUnique(picks, seen, parseSweep(primary, region, cache));
+            String hash=primary.optString("moreSha256");
+            if ("IN".equals(region) && hash.matches("[0-9a-f]{64}")) {
+                try (InputStream more=new android.util.AtomicFile(new File(cache,"IN-more-v1.json")).openRead()) {
+                    addUnique(picks,seen,parseExtra(bounded(more),hash,cache));
+                } catch (Exception unavailable) { /* Primary rows stay usable. */ }
+            }
         } catch (Exception ignored) { }
         try {
             List<Trending.Pick> starter = sweepAsset(assets, "sweep-starter/IN.json", cache);
@@ -125,7 +218,7 @@ final class ManagedCatalog {
 
     static List<Trending.Pick> parseSweep(JSONObject feed, String region, File cache) throws IOException {
         JSONArray items = feed.optJSONArray("titles");
-        if (items == null || items.length() > 192) throw new IOException("Invalid Sweep TV catalog size");
+        if (items == null || items.length()==0 || items.length() > 192) throw new IOException("Invalid Sweep TV catalog size");
         List<Trending.Pick> picks = parse(feed, region, cache, pkg -> true, true);
         if (picks.size() != items.length()) throw new IOException("Invalid or duplicate Sweep TV catalog title");
         return picks;
@@ -204,6 +297,19 @@ final class ManagedCatalog {
             pick.releaseDate = date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") ? date : "";
             String year = item.optString("year");
             pick.year = year.matches("[0-9]{4}") ? year : "";
+            pick.eventDate = latestEvent(item, java.time.LocalDate.now());
+            JSONArray genres = item.optJSONArray("genres");
+            if (genres != null && genres.optInt(0)>0) pick.genreKey = "tmdb-"+genres.optInt(0);
+            pick.popularity = (float)Math.max(0,Math.min(100000,item.optDouble("popularity",0)));
+            pick.votes = Math.max(0,item.optInt("votes",0));
+            String chart = item.optString("chart_at");
+            pick.weeklyTrending = Trending.TRENDING.equals(tab) && chart.isEmpty();
+            if (Trending.TRENDING.equals(tab) && !chart.isEmpty()) {
+                try {
+                    long age = java.time.LocalDate.now().toEpochDay()-java.time.LocalDate.parse(chart).toEpochDay();
+                    pick.weeklyTrending = age>=0 && age<=7;
+                } catch (java.time.DateTimeException ignored) { }
+            }
             pick.posterPath = poster;
             pick.backdropPath = background;
             pick.poster = poster == null ? null : imageFile(cache, poster);
@@ -229,6 +335,18 @@ final class ManagedCatalog {
             out.add(pick);
         }
         return out;
+    }
+
+    static String latestEvent(JSONObject source, java.time.LocalDate today) {
+        String result="";
+        for (String field : new String[]{"india_start","season_start"}) {
+            String value=source.optString(field);
+            try {
+                if (!value.isEmpty() && !java.time.LocalDate.parse(value).isAfter(today)
+                        && value.compareTo(result)>0) result=value;
+            } catch (java.time.DateTimeException ignored) { }
+        }
+        return result;
     }
 
     private static File imageFile(File cache, String url) {

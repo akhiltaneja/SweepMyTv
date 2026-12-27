@@ -111,7 +111,7 @@ final class Trending {
         long at;            // Recently watched: when it was last watched
         String intentUri;   // Recently watched (Watch Next): opens the right title or episode; a trailer pick: the trailer
         String providerContentId = ""; // Android provider-local ID, used only when verified in the regional index.
-        boolean regionalPortraitChecked;
+        boolean regionalPortraitChecked, allowExactCachedCover;
         File resumeBanner; // A matched title-level landscape cover, separate from a playback still.
         transient File providerTitleArt;
         String mediaKind = "", providerGenres = "";
@@ -120,6 +120,10 @@ final class Trending {
         String externalId = "", cast = "", ratingSource = "TMDB";
         boolean weeklyTrending, sweep;
         int editorialRank;
+        String eventDate = "", genreKey = "";
+        int votes;
+        float popularity;
+        boolean recentlyShown;
         float rating;
         float progress = -1; // Continue: how far in (0–1), or -1 when unknown
         Object extra;        // Cricket: the Cricket.Match this card shows
@@ -141,7 +145,13 @@ final class Trending {
     private static final long SETUP_MS = 7 * 24 * 3600_000L;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean running;
-    private int appsRevision;
+    private volatile int appsRevision;
+    private int fetchRevision;
+    private String fetchLanguages;
+    private boolean current(String engine) {
+        return !worker.isShutdown() && appsRevision==fetchRevision && engine.equals(catalogSource())
+                && java.util.Objects.equals(fetchLanguages,prefs.getString("languages",ContentLanguages.DEFAULT));
+    }
     private volatile String displayedSource = "";
 
     Trending(Context c) {
@@ -164,7 +174,41 @@ final class Trending {
         });
     }
 
+    private final java.util.concurrent.ThreadPoolExecutor focusedArt = new java.util.concurrent.ThreadPoolExecutor(
+            1,1,30,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),
+            new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+
+    void focusArtwork(Pick pick,Runnable changed) {
+        if (!pick.sweep || focusedArt.isShutdown()) return;
+        int revision=appsRevision;
+        String selected=prefs.getString("languages",ContentLanguages.DEFAULT);
+        focusedArt.execute(()->{
+            if (appsRevision!=revision || !selected.equals(prefs.getString("languages",ContentLanguages.DEFAULT))
+                    || !"sweep".equals(catalogSource()) || !CatalogStorage.room(ctx)) return;
+            File full=pick.catalogPoster;
+            if (full!=null && pick.posterPath!=null && !ArtworkAssets.portrait(full)) {
+                try { download(pick.posterPath,full,true); } catch (IOException ignored) { }
+            }
+            if (full!=null && ArtworkAssets.portrait(full)) main.post(()->{
+                if (!worker.isShutdown() && !full.equals(pick.poster) && !full.equals(pick.alternatePoster)
+                        && (pick.alternatePoster==null || !pick.alternatePoster.equals(pick.poster))) {
+                    pick.poster=full;
+                    changed.run();
+                }
+            });
+            if (pick.catalogImage==null || pick.backdropPath==null || Thread.currentThread().isInterrupted()) return;
+            File file=pick.catalogImage;
+            if (!ArtworkAssets.landscape(file)) {
+                try { download(pick.backdropPath,file,true); } catch (IOException unavailable) {return;}
+            }
+            if (ArtworkAssets.landscape(file)) main.post(()->{
+                if (!worker.isShutdown() && !file.equals(pick.image)) {pick.image=file;changed.run();}
+            });
+        });
+    }
+
     void close() {
+        focusedArt.shutdownNow();
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
     }
@@ -248,6 +292,7 @@ final class Trending {
             if (!titles.isEmpty() || !BuildConfig.CATALOG_COMPARISON) return sourceTitles(titles, "TMDB");
         }
         List<Pick> titles = strictSweep(engine);
+        if ("sweep".equals(engine)) RegionalPortraits.previews(ctx,titles);
         if (!titles.isEmpty()) return sourceTitles(titles, "streamradar".equals(engine) ? "StreamRadar" : "Sweep TV");
         if (BuildConfig.CATALOG_COMPARISON && !"sweep".equals(engine) && titles.isEmpty()) {
             titles = strictSweep("streamradar");
@@ -447,18 +492,23 @@ final class Trending {
         if (prefs.getInt("key_hash", 0) != sourceHash || prefs.getInt("version", 0) != CACHE_VERSION
                 || !source.equals(prefs.getString("catalog_source", "tmdb"))
                 || (was != null && !cc.equals(was))
-                || !prefs.getString("languages", ContentLanguages.DEFAULT).equals(prefs.getString("languages_fetched", ""))) {
+                || !prefs.getString("languages", ContentLanguages.DEFAULT).equals(prefs.getString("languages_attempted", prefs.getString("languages_fetched", "")))) {
             // A new key, a new cache layout, the TV now in another country, or other languages: fetch right away.
             prefs.edit().putInt("key_hash", sourceHash).putString("catalog_source", source)
                     .putInt("version", CACHE_VERSION).putString("region", cc)
                     .remove("ok_at").remove("try_at").apply();
         }
-        if (!recommendationFetchDue(now, prefs.getLong("ok_at", 0), prefs.getLong("try_at", 0))) return;
-        prefs.edit().putLong("try_at", now).apply();
-        running = true;
+        long lastAttempt=prefs.getLong("try_at",0);
+        if (!recommendationFetchDue(now,prefs.getLong("ok_at",0),lastAttempt)) return;
+        if ("sweep".equals(source) && lastAttempt>0 && lastAttempt<=now
+                && prefs.getLong("retry_after",0)>now && Recommendations.window(lastAttempt)==Recommendations.window(now)) return;
         String langs = prefs.getString("languages", ContentLanguages.DEFAULT);
+        prefs.edit().putLong("try_at", now).putString("languages_attempted",langs).apply();
+        running = true;
         int revision = appsRevision;
         worker.execute(() -> {
+            fetchRevision=revision;
+            fetchLanguages=langs;
             Runnable publish = () -> {
                 List<Pick> all = cached();
                 main.post(() -> {
@@ -472,10 +522,12 @@ final class Trending {
                     if ("tmdb".equals(source) && key != null) fetch(key);
                     else fetchSweep(cc, source, publish);
                     // If the languages changed meanwhile, the next check fetches again.
-                    prefs.edit().putLong("ok_at", now).putString("languages_fetched", langs).apply();
+                    prefs.edit().remove("retry_after").putLong("ok_at", now).putString("languages_fetched", langs).apply();
                 } catch (InterruptedException interrupted) {
                     throw interrupted;
                 } catch (Exception e) {
+                    if ("sweep".equals(source)) prefs.edit().putLong("retry_after",now+RETRY_MS+
+                            java.util.concurrent.ThreadLocalRandom.current().nextInt(240000)).apply();
                     Log.w(TAG, "Refresh failed: " + e.getClass().getSimpleName());
                 }
                 publish.run();
@@ -542,13 +594,32 @@ final class Trending {
         ExecutorService images = Executors.newFixedThreadPool(PARALLEL);
         try {
             List<Pick> ordered = artworkOrder(picks);
-            downloadManagedPhase(ordered, true, images, publish, engine);
-            if (engine.equals(catalogSource())) downloadManagedPhase(ordered, false, images, publish, engine);
-            if (engine.equals(catalogSource())) downloadManagedAlternates(ordered, images, engine);
+            CatalogStorage.trim(ctx,ordered);
+            // Warm the reel and a look-ahead before deep shelves. Wide art is optional.
+            int warm=Math.min(16,ordered.size());
+            downloadManagedPhase(ordered.subList(0,warm),true,images,publish,engine);
+            if (current(engine)) downloadManagedPhase(ordered.subList(0,warm),false,images,publish,engine);
+            if (current(engine) && "sweep".equals(engine) && CatalogStorage.room(ctx)
+                    && ManagedCatalog.refreshExtra(market,new File(dir,"sweep"))) {
+                List<Pick> expanded=strictSweep(engine);
+                Set<String> seen=new HashSet<>();
+                for (Pick p:ordered) seen.add(p.catalogIdentity()+":"+p.pkg);
+                expanded.removeIf(p->seen.contains(p.catalogIdentity()+":"+p.pkg));
+                publish.run();
+                List<Pick> extraOrder=artworkOrder(expanded);
+                int first=Math.min(8,extraOrder.size());
+                downloadManagedPhase(extraOrder.subList(0,first),true,images,publish,engine);
+                ordered.addAll(extraOrder.subList(first,extraOrder.size()));
+            }
+            if (current(engine)) downloadManagedPhase(ordered.subList(warm,ordered.size()),true,images,publish,engine);
+            if (current(engine)) downloadManagedAlternates(ordered.subList(0,Math.min(36,ordered.size())),images,engine);
+            CatalogStorage.trim(ctx,ordered);
         } finally {
             images.shutdownNow();
         }
         if (refreshError != null) throw refreshError;
+        if (picks.stream().anyMatch(p->p.catalogPoster!=null && !ArtworkAssets.portrait(p.catalogPoster)))
+            throw new IOException("Partial poster refresh");
     }
 
     /** Let each visible provider and shelf receive a first card before deeper catalog entries. */
@@ -570,17 +641,27 @@ final class Trending {
             File file = portraits ? (pick.catalogPoster == null ? pick.poster : pick.catalogPoster)
                     : (pick.catalogImage == null ? pick.image : pick.catalogImage);
             String url = portraits ? pick.posterPath : pick.backdropPath;
-            if (file != null && url != null && !file.isFile()) jobs.putIfAbsent(file, url);
+            if (file != null && url != null)
+                jobs.putIfAbsent(file,url);
         }
         ExecutorCompletionService<Boolean> finished = new ExecutorCompletionService<>(images);
         jobs.forEach((file, url) -> finished.submit(() -> {
-            download(url, file, true);
-            return true;
+            if (!current(engine) || CatalogStorage.usable(file,portraits) || !CatalogStorage.room(ctx)) return false;
+            for (int attempt=0;attempt<2;attempt++) {
+                try {
+                    download(url,file,true);
+                    if (portraits?ArtworkAssets.portrait(file):ArtworkAssets.landscape(file)) return true;
+                    file.delete();
+                } catch (IOException unavailable) { if (attempt==1) return false; }
+                if (!current(engine)) break;
+                Thread.sleep(150);
+            }
+            return false;
         }));
         long publishedAt = 0;
         boolean dirty = false;
         for (int i = 0; i < jobs.size(); i++) {
-            if (!engine.equals(catalogSource())) return;
+            if (!current(engine)) return;
             try {
                 dirty |= finished.take().get();
             } catch (ExecutionException ignored) { }
@@ -597,19 +678,27 @@ final class Trending {
     private void downloadManagedAlternates(List<Pick> picks, ExecutorService images, String engine)
             throws InterruptedException {
         Map<File, String> jobs = new LinkedHashMap<>();
+        Set<File> posters = new HashSet<>();
         for (Pick pick : picks) for (boolean portrait : new boolean[]{true, false}) {
             File file = portrait ? pick.alternatePoster : pick.alternateImage;
             String url = portrait ? pick.alternatePosterPath : pick.alternateBackdropPath;
-            if (file != null && url != null && jobs.size() < 96) jobs.putIfAbsent(file, url);
+            if (file != null && url != null && jobs.size() < 96) {
+                if (portrait) posters.add(file);
+                jobs.putIfAbsent(file, url);
+            }
         }
         Set<File> directories = new HashSet<>();
         List<java.util.concurrent.Future<?>> pending = new ArrayList<>();
         jobs.forEach((file, url) -> {
             directories.add(file.getParentFile());
             pending.add(images.submit(() -> {
-                if (!engine.equals(catalogSource()) || file.isFile()) return;
+                boolean portrait=posters.contains(file);
+                if (!current(engine) || !CatalogStorage.room(ctx) || CatalogStorage.usable(file,portrait)) return;
                 file.getParentFile().mkdirs();
-                try { download(url, file, true); } catch (Exception ignored) { }
+                try {
+                    download(url,file,true);
+                    if (!(portrait?ArtworkAssets.portrait(file):ArtworkAssets.landscape(file))) file.delete();
+                } catch (IOException ignored) { }
             }));
         });
         int completed = 0;
@@ -1377,7 +1466,7 @@ final class Trending {
                 throw unavailable;
             }
         }
-        File tmp = new File(to.getPath() + ".part");
+        File tmp = File.createTempFile("sweep-art-", ".part",directory);
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
             if (managed && (c.getResponseCode() != 200 || c.getContentType() == null
                     || !c.getContentType().startsWith("image/"))) throw new IOException("Managed image unavailable");
@@ -1393,7 +1482,15 @@ final class Trending {
             tmp.delete();
             throw e;
         }
-        if (!tmp.renameTo(to)) throw new IOException("Cannot save " + to.getName());
+        finally { c.disconnect(); }
+        if (managed && !CatalogStorage.decodable(tmp)) {
+            tmp.delete();
+            throw new IOException("Invalid managed artwork");
+        }
+        if (!tmp.renameTo(to)) {
+            tmp.delete();
+            throw new IOException("Cannot save " + to.getName());
+        }
     }
 
     static byte[] readAll(InputStream in) throws IOException {

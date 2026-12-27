@@ -190,31 +190,47 @@ final class Recommendations {
             if (debut != null && !debut.isBefore(cutoff) && !debut.isAfter(today)) recentTitles.add(pick);
         }
         Map<String,Trending.Pick> unique=unique(recentTitles, true);
+        Set<String> matched = new HashSet<>();
+        for (Trending.Pick seen:history) {
+            if (!provider(seen.pkg) || seen.at<=0 || now-seen.at>HISTORY_MS) continue;
+            if (!seen.externalId.isEmpty()) { matched.add(identity(seen)); continue; }
+            String name=normalize(seen.title);
+            if (name.isEmpty()) continue;
+            String match=null;
+            for (Trending.Pick candidate:unique.values()) {
+                if (!seen.pkg.equals(candidate.pkg) || !normalize(candidate.title).equals(name)
+                        || !seen.year.isEmpty() && !candidate.year.isEmpty() && !seen.year.equals(candidate.year)
+                        || !seen.mediaKind.isEmpty() && !seen.mediaKind.equals(candidate.kind)) continue;
+                if (match!=null) { match=null; break; }
+                match=identity(candidate);
+            }
+            if (match!=null) matched.add(match);
+        }
         List<Trending.Pick> editorial = new ArrayList<>();
-        for (Trending.Pick pick : unique.values()) if (pick.editorialRank > 0) editorial.add(pick);
+        for (Trending.Pick pick : unique.values()) if (pick.editorialRank > 0 && !matched.contains(identity(pick))) editorial.add(pick);
         if (!editorial.isEmpty()) {
             editorial.sort(java.util.Comparator.comparingInt(pick -> pick.editorialRank));
             editorial = editorial.subList(0, Math.min(10, editorial.size()));
         }
-        Map<String,Float> affinity=new HashMap<>(),genres=new HashMap<>();Set<String> watched=new HashSet<>();
+        Map<String,Float> affinity=new HashMap<>(),genres=new HashMap<>();
         for(Trending.Pick h:history) {
             if(!provider(h.pkg)||h.at<=0||now-h.at>HISTORY_MS)continue;
             float weight=Math.max(.1f,1f-Math.max(0,now-h.at)/(float)HISTORY_MS);
             affinity.merge(h.pkg,weight,Math::max);String title=normalize(h.title);if(title.isEmpty())continue;
-            watched.add(title);
-            for(Trending.Pick p:unique.values())if(normalize(p.title).equals(title)&&!genre(p).isEmpty())genres.merge(genre(p),weight,Math::max);
+
+            for(Trending.Pick p:unique.values())if(matched.contains(identity(p))&&normalize(p.title).equals(title)&&!genre(p).isEmpty())genres.merge(genre(p),weight,Math::max);
         }
         List<Trending.Pick> candidates=new ArrayList<>();Map<String,Float> scores=new HashMap<>();int rank=0;
         Set<String> pinned = new HashSet<>();
         for (Trending.Pick pick : editorial) pinned.add(identity(pick));
         for(Trending.Pick p:unique.values()) {
             float popular=1f-rank++/(float)Math.max(1,unique.size())*.5f;
-            if(pinned.contains(identity(p)) || watched.contains(normalize(p.title)))continue;
+            if(pinned.contains(identity(p)) || matched.contains(identity(p)))continue;
             long age = today.toEpochDay() - releaseDate(p).toEpochDay();
             float freshness = age <= 90 ? .8f * (1 - age / 90f) : 0;
             candidates.add(p);scores.put(identity(p),popular+(p.weeklyTrending?1.25f:0)+freshness
                     +affinity.getOrDefault(p.pkg,0f)*.75f+genres.getOrDefault(genre(p),0f)*.75f
-                    -(isAppRow(p.tab)?3f:0f));
+                    +quality(p)-(p.recentlyShown?1.1f:0f)-(isAppRow(p.tab)?.35f:0f));
         }
         int slots = RECOMMENDATION_LIMIT - editorial.size();
         if (candidates.size() > slots) candidates = rotatingCandidates(candidates, scores, slots, window(now));
@@ -226,6 +242,12 @@ final class Recommendations {
         }
         row.count = row.items.size();
         return row;
+    }
+
+    private static float quality(Trending.Pick p) {
+        // Vote count measures confidence in the popularity signal, never an IMDb score.
+        return (float)(.32*Math.min(1,Math.log1p(p.popularity)/6)*p.votes/(p.votes+50.0)
+                + ("IMDb".equals(p.ratingSource) ? Math.max(0,p.rating-6)*.10 : 0));
     }
 
     private static List<Trending.Pick> rotatingCandidates(List<Trending.Pick> candidates, Map<String,Float> scores,
@@ -275,7 +297,7 @@ final class Recommendations {
         LocalDate today = localDate(now);
         Set<String> popular = new HashSet<>();
         for (Trending.Pick pick : catalog) {
-            if (pick.weeklyTrending || Trending.TRENDING.equals(pick.tab)) popular.add(identity(pick));
+            if (pick.weeklyTrending || !pick.sweep && Trending.TRENDING.equals(pick.tab) || pick.sweep && pick.externalId.isEmpty() && Trending.TRENDING.equals(pick.tab)) popular.add(identity(pick));
         }
         List<Trending.Pick> recent = new ArrayList<>();
         List<Trending.Pick> freshChart = new ArrayList<>(), freshRecommendations = new ArrayList<>(), olderChart = new ArrayList<>();
@@ -292,10 +314,11 @@ final class Recommendations {
             }
         }
 
-        Comparator<Trending.Pick> newest = Comparator.comparing((Trending.Pick pick) -> pick.releaseDate).reversed()
+        Comparator<Trending.Pick> newest = Comparator.comparing(Recommendations::releaseDate).reversed()
                 .thenComparingDouble(pick -> -pick.rating);
-        recent.sort(newest);
-        freshRecommendations.sort(newest);
+        recent.sort(Comparator.comparing((Trending.Pick p)->p.recentlyShown).thenComparing(newest));
+        freshChart.sort(Comparator.comparing((Trending.Pick p)->p.recentlyShown).thenComparingDouble(p->-quality(p)));
+        freshRecommendations.sort(Comparator.comparing((Trending.Pick p)->p.recentlyShown).thenComparing(newest));
         // On a short catalogue, leave enough fresh titles for both tabs.
         int freshCount = freshChart.size() + freshRecommendations.size();
         int releaseLimit = Math.min(LIMIT, (freshCount + 1) / 2);
@@ -311,6 +334,29 @@ final class Recommendations {
         return new Discovery(trending, released);
     }
 
+    // Suggestions stay separate from both date-limited discovery tabs.
+    static List<Trending.Pick> watchNext(List<Trending.Pick> catalog,List<Trending.Pick> history,
+                                          Discovery shown,long now) {
+        int needed=Math.min(8,Math.max(0,10-shown.trending.size()-shown.released.size()));
+        if (needed==0) return List.of();
+        Set<String> seen=new HashSet<>();
+        for (Trending.Pick p:shown.trending) seen.add(identity(p));
+        for (Trending.Pick p:shown.released) seen.add(identity(p));
+        List<Trending.Pick> pool=new ArrayList<>();
+        Set<String> names=new HashSet<>();
+        for (Trending.Pick p:history) names.add(p.pkg+"|"+normalize(p.title));
+        for (Trending.Pick p:unique(catalog,true).values()) {
+            if (!p.sweep || seen.contains(identity(p)) || names.contains(p.pkg+"|"+normalize(p.title))
+                    || releaseAgeDays(p,now)<0) continue;
+            pool.add(p);
+        }
+        pool.sort(Comparator.comparing((Trending.Pick p)->p.recentlyShown)
+                .thenComparingDouble(p->-quality(p)).thenComparing(Recommendations::releaseDate,Comparator.reverseOrder()));
+        List<Trending.Pick> result=new ArrayList<>();
+        for (Trending.Pick p:discoveryWindow(pool,needed,window(now))) result.add(copy(p,"Watch Next",KEY));
+        return result;
+    }
+
     private static List<Trending.Pick> discoveryWindow(List<Trending.Pick> pool, int limit, long window) {
         List<Trending.Pick> picks = new ArrayList<>();
         int size = pool.size();
@@ -318,7 +364,9 @@ final class Recommendations {
         // Advance at the same hour on consecutive days even when the pool divides the number of daily windows.
         long day = Math.floorDiv(window, 4), slot = Math.floorMod(window, 4);
         int stride = Math.max(1, Math.min(limit, size - limit));
-        int start = (int) Math.floorMod(day * stride + slot, (long) size);
+        int advance = Math.max(1, Math.min(stride,(limit+1)/2));
+        int start = (int) Math.floorMod(day * (advance*4L+1) + slot*advance, (long) size);
+        if ((advance*4+1)%size==0) start=(int)Math.floorMod(day*stride+slot*advance,(long)size);
         for (int i = 0; i < Math.min(size, limit); i++) picks.add(pool.get((start + i) % size));
         return picks;
     }
@@ -344,9 +392,9 @@ final class Recommendations {
     }
 
     private static LocalDate releaseDate(Trending.Pick pick) {
-        if (pick.releaseDate == null || pick.releaseDate.isEmpty()) return null;
+        if (pick.releaseDate == null || pick.releaseDate.isEmpty() && pick.eventDate.isEmpty()) return null;
         try {
-            return LocalDate.parse(pick.releaseDate);
+            return LocalDate.parse(pick.eventDate.compareTo(pick.releaseDate)>0 ? pick.eventDate : pick.releaseDate);
         } catch (DateTimeParseException ignored) {
             return null;
         }
@@ -392,6 +440,8 @@ final class Recommendations {
         out.overview=p.overview;out.year=p.year;out.rating=p.rating;out.releaseDate=p.releaseDate;out.weeklyTrending=p.weeklyTrending;
         out.externalId=p.externalId;out.cast=p.cast;out.ratingSource=p.ratingSource;out.market=p.market;
         out.sweep=p.sweep;out.editorialRank=p.editorialRank;
+        out.eventDate=p.eventDate;out.genreKey=p.genreKey;out.votes=p.votes;
+        out.popularity=p.popularity;out.recentlyShown=p.recentlyShown;
         return out;
     }
 
@@ -403,6 +453,7 @@ final class Recommendations {
     }
 
     private static String genre(Trending.Pick p) {
+        if (!p.genreKey.isEmpty()) return p.genreKey;
         String[] parts = (p.meta == null ? "" : p.meta).split(" · ");
         // Only known TMDB genre labels, never a language or provider from a shorter metadata line.
         if (parts.length < 2) return "";

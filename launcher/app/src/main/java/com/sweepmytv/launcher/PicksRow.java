@@ -153,6 +153,13 @@ public class PicksRow extends ViewGroup {
 
     private void targets(boolean animate) {
         camera.target = anchorOffset() + cycle * getChildCount() * stride();
+        // Keep each tap's selection, but never play back a backlog of full rotations.
+        float remaining = camera.target - camera.value;
+        if (animate && looping && Math.abs(remaining) > stride()) {
+            camera.value = camera.target - Math.copySign(stride(), remaining);
+            camera.velocity = 0;
+        }
+        if (camera.velocity * remaining < 0) camera.velocity = 0;
         if (!animate) {
             removeCallbacks(frame);
             animating = false;
