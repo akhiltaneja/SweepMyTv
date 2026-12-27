@@ -28,7 +28,10 @@ jobs:
       - name: Test, lint and package a distribution build with an ephemeral key
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            manager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+            "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+          fi
           mkdir -p tools/jdk17/Contents
           ln -s "$JAVA_HOME" tools/jdk17/Contents/Home
           ln -s "$ANDROID_HOME" tools/android-sdk
@@ -65,7 +68,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          sdkmanager "build-tools;35.0.0"
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            manager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+            "$manager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
+          fi
           sha256sum -c SHA256SUMS
           test "$(sha256sum sweep-tv.apk | cut -d' ' -f1)" = "$(jq -er .apk_sha256 verification.json)"
           test "$(sha256sum source.tar.gz | cut -d' ' -f1)" = "$(jq -er .source_sha256 verification.json)"
