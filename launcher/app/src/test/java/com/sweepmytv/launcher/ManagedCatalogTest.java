@@ -30,6 +30,8 @@ public class ManagedCatalogTest {
         assertEquals(pick.catalogPoster, pick.poster);
         assertNull(pick.alternateImage);
         assertEquals(pick.alternatePoster, Recommendations.copy(pick, "", Recommendations.KEY).alternatePoster);
+        item.put("poster_alt", "https://image.tmdb.org/t/p/w780/alternate.jpg?tracking=1");
+        assertNull(ManagedCatalog.parseSweep(feed, "IN", new File("test-cache")).get(0).alternatePoster);
         item.put("poster_alt", "https://image.tmdb.org/t/p/w780/fixture.jpg");
         assertNull(ManagedCatalog.parseSweep(feed, "IN", new File("test-cache")).get(0).alternatePoster);
     }

@@ -103,7 +103,7 @@ public class HomeActivity extends Activity {
     private static final int DOCK_MAX_W = 146, DOCK_SQUARE = 60, DOCK_CIRCLE = 56, DOCK_GAP = 12, ALL_BUTTON = 44, GRID_TILE_W = 133, GRID_TILE_H = 75, GRID_GAP_X = 16,
             GRID_GAP_Y = 18;
     // Channel rows, below the dock: header, a row of cards, the focused card's title and description.
-    private static final int CHAN_TOP = 548, CH_GAP = 18;
+    private static final int CHAN_TOP = 536;
     private static final int POSTER_W=140,POSTER_H=210, MUSIC_SIZE=132;
     private static final int MENU_PLAIN = 0, MENU_CHANNELS = 1;
 
@@ -305,6 +305,13 @@ public class HomeActivity extends Activity {
     private boolean serviceStopped, rebindTried;
     // For You (title, tabs, picks) can be hidden in Control Center; a large clock, date and weather take its place.
     private boolean forYou;
+    // A local layout choice. Never rewrite the user's individual section or profile preferences.
+    private boolean appsOnly, essential, lowRam;
+    private static final String ESSENTIAL = "home_essential";
+
+    private boolean lightHome() { return appsOnly || essential; }
+    private boolean compactDock() { return appsOnly || (essential && rowPicks.isEmpty()); }
+    private static final String APPS_ONLY = "home_apps_only";
     private TimeOfDay timeOfDay=new TimeOfDay();
     private Meters meters;
     private MarketCard marketCard;
@@ -315,7 +322,7 @@ public class HomeActivity extends Activity {
     private Boolean wasOnline;
     private View forYouHead, bigClock;
     private TextView bigTime, bigAmPm, bigDate, bigWeather;
-    private boolean inFront, firstSetupPending;
+    private boolean inFront, firstSetupPending, choosingInitialLayout;
 
     // Rearranging: hold OK on an app, arrows move it, OK places it, Back cancels.
     private static final long HOLD_MS = 550;
@@ -397,6 +404,12 @@ public class HomeActivity extends Activity {
         // restore-settings.sh pushed a backup: apply it before anything reads the settings.
         if (Backup.restoreIfPresent(this)) Toast.makeText(this, "Settings restored from the backup", Toast.LENGTH_LONG).show();
         else if (getIntent().getBooleanExtra(Backup.EXTRA_BACKUP, false)) Backup.save(this);  // asked before Sweep TV was running
+        // An upgrade or restored layout must not prompt or change the existing Home.
+        choosingInitialLayout = firstSetupPending && !prefs.contains(APPS_ONLY) && !prefs.contains(ESSENTIAL);
+        appsOnly = prefs.getBoolean(APPS_ONLY, false);
+        essential = !appsOnly && prefs.getBoolean(ESSENTIAL, choosingInitialLayout);
+        android.app.ActivityManager manager = getSystemService(android.app.ActivityManager.class);
+        lowRam = manager != null && manager.isLowRamDevice();
         titles = new TitlePreferences(this);
         setContentView(R.layout.activity_home);
         weigh(this::findViewById, R.id.big_weather, 500, R.id.big_time, 400,
@@ -420,9 +433,9 @@ public class HomeActivity extends Activity {
         forYou = prefs.getBoolean("for_you", true);
         meters = findViewById(R.id.meters);
         marketCard = findViewById(R.id.market_card);
-        marketQuotes = new MarketQuotes(this);
+        marketQuotes = new MarketQuotes(this, essential);
         showMarket();
-        meters.update();
+        if (!lightHome()) meters.update();
         getWindow().setBackgroundDrawable(null);   // the backdrop covers the screen: don't paint it black first
         page = findViewById(R.id.page);
         topInsights = findViewById(R.id.top_insights);
@@ -431,8 +444,18 @@ public class HomeActivity extends Activity {
         insightSurface = rounded(Color.TRANSPARENT, 0, HeaderWidgetStyle.RADIUS);
         topInsights.setBackground(insightSurface);
         dockBand = findViewById(R.id.dock_band);
+        if (essential) {
+            // Cached recommendations may arrive after focus has settled on a dock tile.
+            // The ring lives outside the page, so move it in the same layout pass.
+            ((View) dockBand.getParent()).addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+                if (t != ot && (zone == Z_DOCK || zone == Z_ALL)) snapRing();
+            });
+        }
         dock = findViewById(R.id.dock);
         grid = findViewById(R.id.grid);
+        if (essential) grid.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (t != ot && zone == Z_GRID) snapRing();
+        });
         menu = findViewById(R.id.menu);
         menuScroll = findViewById(R.id.menu_scroll);
         settingsPopup=new SettingsPopup(this);settingsPopup.setVisibility(View.GONE);
@@ -469,34 +492,37 @@ public class HomeActivity extends Activity {
         // largest (five apps) at 114%.
         AppEntry.setBannerSize(px(Math.max(GRID_TILE_W * 1.10f, DOCK_MAX_W * 1.14f)), px(Math.max(GRID_TILE_H * 1.10f, DOCK_MAX_W * 9 / 16f * 1.14f)));
         AppEntry.customDir = new File(getExternalFilesDir(null), "tiles");
-        trending = new Trending(this);
+        trending = new Trending(this, essential);
+        if (essential) tabs[TAB_TRENDING].setText(R.string.essential_recommendations);
         rottenTomatoesPicks = RottenTomatoesPicks.load(this);
         spotify = new SpotifyPicks(this);
         Profiles.active(this);
         weather = new Weather(this);
-        insights=new HomeInsights(this,weather);insightState=insights.cached();
+        insights = new HomeInsights(this, weather, essential);
+        if (!appsOnly && !choosingInitialLayout) insightState = insights.cached();
         bing = new Bing(this, background);
         cricket = new Cricket(this);
         sportsScores = new SportsScores(this);
-        cricketFeed = sportsScores.cached(false, System.currentTimeMillis());
+        if (!lightHome() && sportEnabled("cricket")) cricketFeed = sportsScores.cached(false, System.currentTimeMillis());
         formula = new FormulaOne(this);
-        formulaState = formula.cached();
+        if (!lightHome() && sportEnabled(FormulaOne.KEY)) formulaState = formula.cached();
         updateThemeSelection();
         day = isDayNow();
         theme = Theme.of(day);
 
+        if (appsOnly) trending.setHomeActive(false);
         loadApps();
-        loadPicks();
+        if (!lightHome()) loadPicks();
         buildAppViews(true);
         buildPicksRow(0);
         applyTheme();
-        showStartupSections();
-        showChannels(appChannels);
-        trending.readCached(this::onPicks);
+        if (!lightHome()) {
+            showStartupSections();
+            showChannels(appChannels);
+        }
+        if (!appsOnly) trending.readCached(this::onPicks);
         // Reserve the enabled header slots from cached data before recommendation rows finish loading.
-        Channels.Channel header = HomeInsights.groupShown(this)
-                ? insightState.forLocation(weather.widgetLocationKey()).row(this, timeOfDay.nowMillis()) : null;
-        buildTopInsights(header, header == null || header.items.isEmpty() ? "" : ChannelSnapshot.signature(header));
+        if (!choosingInitialLayout) renderHeaderWidgets();
         dockIdx = Math.min(prefs.getInt("last_dock_col", 0), Math.max(0, dockCount - 1));
         String panel = getIntent().getStringExtra(RemoteKeys.EXTRA_OPEN);
         if (!firstSetupPending && isDrawerGesture(panel)) openRemotePanel(panel);
@@ -504,15 +530,29 @@ public class HomeActivity extends Activity {
             focusDock(dockIdx);
             if (firstSetupPending) {
                 settingsAt = P_SETTINGS;
-                openFinishSetup();
-                prefs.edit().putBoolean("first_setup_opened", true).apply();
-                firstSetupPending = false;
+                if (choosingInitialLayout) openHomeLayout();
+                else showFirstChecklist();
             } else openRemotePanel(panel);
         });
     }
 
+    private void showFirstChecklist() {
+        if (choosingInitialLayout) {
+            choosingInitialLayout = false;
+            insightState = insights.cached();
+            renderHeaderWidgets();
+            showMarket();
+            scheduleMarketRotation();
+            refreshOnline();
+        }
+        firstSetupPending = false;
+        openFinishSetup();
+        prefs.edit().putBoolean("first_setup_opened", true).remove("first_checklist_pending").apply();
+    }
+
     private boolean shouldOpenFirstSetup() {
         if (prefs.getBoolean("first_setup_opened", false)) return false;
+        if (prefs.getBoolean("first_checklist_pending", false)) return true;
         try {
             PackageInfo installed = pm.getPackageInfo(getPackageName(), 0);
             if (installed.firstInstallTime > 0) {
@@ -782,7 +822,7 @@ public class HomeActivity extends Activity {
         styledAllTile = allTile;
         styledAllFocused = allFocused;
         View tabBar = findViewById(R.id.tabs);
-        if (themeChanged) tabBar.setBackground(rounded(theme.iconBg, 0, 12));
+        if (themeChanged) tabBar.setBackground(essential ? null : rounded(theme.iconBg, 0, 12));
         tabBar.setVisibility(rowPicks.isEmpty() && !offerContinueSetup ? View.GONE : View.VISIBLE);
         boolean tabFocused = zone == Z_TABS;
         for (int i = 0; i < tabs.length; i++) {
@@ -794,7 +834,7 @@ public class HomeActivity extends Activity {
             if (themeChanged || selected != wasSelected)
                 tabs[i].setFontVariationSettings(selected ? "'wght' 600" : "'wght' 400");
             int selectionFill = (theme.text & 0x00FFFFFF) | 0x22000000;
-            tabs[i].setBackground(selected ? rounded(f ? theme.iconFocusBg : selectionFill, 0, 9) : null);
+            tabs[i].setBackground(!essential && selected ? rounded(f ? theme.iconFocusBg : selectionFill, 0, 9) : null);
             tabs[i].setSelected(selected);
         }
         styledHeaderTab = tabIdx;
@@ -1208,13 +1248,18 @@ public class HomeActivity extends Activity {
     }
     private int channelOffset(int index) { int top=0;for(int i=0;i<index;i++)top+=channelHeight(chanRows.get(i));return top; }
 
-    private int gridTopDp() { return CHAN_TOP + channelOffset(chanRows.size()) + 18 + 40; }
+    private int gridTopDp() { return compactDock() ? 314 : CHAN_TOP + channelOffset(chanRows.size()) + 18 + 40; }
 
     /**
      * Places All apps under the channel rows and gives the page its full height (it is taller than the screen;
      * without this the parent caps it at the screen and everything below is clipped away).
      */
     private void layoutPage() {
+        if (lightHome()) {
+            View band = (View) dockBand.getParent();
+            ((FrameLayout.LayoutParams) band.getLayoutParams()).topMargin = px(compactDock() ? 152 : 402);
+            band.requestLayout();
+        }
         int gridTop = gridTopDp();
         ((ViewGroup.MarginLayoutParams) allAppsLabel.getLayoutParams()).topMargin = px(gridTop - 40);
         ((ViewGroup.MarginLayoutParams) grid.getLayoutParams()).topMargin = px(gridTop);
@@ -1239,8 +1284,10 @@ public class HomeActivity extends Activity {
     }
 
     /** Reloads the shown channels (and their artwork) in the background, then rebuilds the rows if anything changed. */
+    private long lastPublisherRead;
     private void refreshChannels() {
-        if (isDestroyed()) return;
+        if (lightHome() || isDestroyed()) return;
+        lastPublisherRead = android.os.SystemClock.elapsedRealtime();
         if (appChannelLoadRunning) {
             appChannelReloadPending = true;
             return;
@@ -1270,7 +1317,11 @@ public class HomeActivity extends Activity {
 
     /** Prepare Home sections and app channels off the UI thread. */
     private void showChannels(List<Channels.Channel> apps) {
-        if(isDestroyed())return;
+        if (lightHome() || isDestroyed()) return;
+        if (homeStopped) {
+            rowsChangedWhileAway = true;
+            return;
+        }
         final long now = System.currentTimeMillis();
         recommendationWindow = Recommendations.window(now);
         final boolean f1 = sportEnabled(FormulaOne.KEY), showCricket = sportEnabled("cricket"),
@@ -1388,6 +1439,7 @@ public class HomeActivity extends Activity {
     private boolean needsArtworkBudget = true;
 
     private void refreshMeters() {
+        if (lightHome()) return;
         if (background.isShutdown()) return;
         int generation = ++meterGeneration;
         meters.update();
@@ -1424,8 +1476,16 @@ public class HomeActivity extends Activity {
         topInsights.setLayoutParams(params);
     }
 
+    private void renderHeaderWidgets() {
+        if (appsOnly) return;
+        Channels.Channel header = HomeInsights.groupShown(this)
+                ? insightState.forLocation(weather.widgetLocationKey()).row(this, timeOfDay.nowMillis(), essential) : null;
+        buildTopInsights(header, header == null || header.items.isEmpty() ? "" : ChannelSnapshot.signature(header));
+    }
+
     private void buildTopInsights(Channels.Channel row, String signature) {
-        boolean showMeters = !meters.content().isEmpty();
+        if (appsOnly) return;
+        boolean showMeters = !essential && !meters.content().isEmpty();
         if (java.util.Objects.equals(signature, topInsightSignature) && showMeters == hadMeters) return;
         String selected = insightCards.isEmpty() ? "" : (String) insightCards.get(insightIdx).getTag();
         boolean restoreFocus = zone == Z_INSIGHTS;
@@ -1588,7 +1648,12 @@ public class HomeActivity extends Activity {
             if (returnToAir) focusRightmostWidget();
             else focusInsights(index);
         };
-        addRow("Hide widgets from Home","Restore in Settings",()->{focusDock(dockIdx);setSectionVisibility(HomeInsights.KEY,false);},false);
+        if (essential) addRow("Hide AQI", "Restore in Settings", () -> {
+            focusDock(dockIdx);
+            HomeInsights.Widget.AIR.setEnabled(this, false);
+            refreshHeaderWidgets();
+        }, false);
+        else addRow("Hide widgets from Home","Restore in Settings",()->{focusDock(dockIdx);setSectionVisibility(HomeInsights.KEY,false);},false);
         addRow("Widget settings",null,this::openInsightsSettings,false);showMenu(420);
     }
 
@@ -1669,7 +1734,7 @@ public class HomeActivity extends Activity {
                         (card, index) -> bindChannelPoster((FrameLayout) card, ch.items.get(index)));
                 for (int i = 0; i < track.getChildCount(); i++) cards.add(track.getChildAt(i));
             } else {
-                int count = track.loops() ? PicksRow.viewCount(ch.items.size(), viewport, w, CH_GAP) : ch.items.size();
+                int count = track.loops() ? PicksRow.viewCount(ch.items.size(), viewport, w, PicksRow.GAP) : ch.items.size();
                 for (int i = 0; i < count; i++) cards.add(channelCard(ch.items.get(i % ch.items.size())));
                 track.setItems(cards, ch.items.size(), col);
             }
@@ -1882,10 +1947,13 @@ public class HomeActivity extends Activity {
     }
 
     private boolean showTopContent() {
+        if (appsOnly) return false;
         return offerContinueSetup || !picksFor(0).isEmpty() || !picksFor(TAB_TRENDING).isEmpty() || !picksFor(2).isEmpty();
     }
 
     private List<Trending.Pick> picksFor(int t) {
+        if (appsOnly) return Collections.emptyList();
+        if (essential) return t == TAB_TRENDING ? trendPicks : Collections.emptyList();
         if (t == 0) {
             if (!ContinueOptions.showTab(this)) return Collections.emptyList();
             if (watchSuggestions.isEmpty() || recentPicks.size()>=8 || watchNextPermissionMissing()
@@ -1959,7 +2027,7 @@ public class HomeActivity extends Activity {
             starts[tab] = cards.size();
             cards.addAll(picksFor(tab));
         }
-        offerContinueSetup = starts[1] == 0 && ContinueOptions.showTab(this) && watchNextPermissionMissing();
+        offerContinueSetup = !lightHome() && starts[1] == 0 && ContinueOptions.showTab(this) && watchNextPermissionMissing();
         boolean setupSelected = offerContinueSetup && tabIdx == 0 && zone == Z_TABS;
         boolean firstResumes = reelStarts[1] == 0 && starts[1] > 0 && !shelfFocused();
         if (keepSelection && firstResumes) {
@@ -1988,7 +2056,12 @@ public class HomeActivity extends Activity {
         }
         cardArtwork.clear(picksRow);
         reelStarts = starts;
+        boolean wasCompact = compactDock();
         rowPicks = cards;
+        if (wasCompact != compactDock()) {
+            layoutPage();
+            if (zone == Z_GRID) focusGrid(gridIdx);
+        }
         int viewport = Math.round(getResources().getDisplayMetrics().widthPixels / dp);
         int capacity = PicksRow.windowSize(viewport, PicksRow.SMALL_W);
         if (rowPicks.size() > capacity) {
@@ -2090,7 +2163,7 @@ public class HomeActivity extends Activity {
         View placeholder = item.findViewWithTag("catalog_placeholder");
         item.setTag(R.id.ambient_artwork, portrait);
         if (portrait != null) cardArtwork.bind(poster, portrait, px(PicksRow.SMALL_W), px(PicksRow.CARD_H),
-                true, true, true, null, placeholder, pick);
+                true, true, true, null, placeholder, essential ? null : pick);
         else if (poster.getTag(R.id.img_state) != null) cardArtwork.clear(poster);
     }
 
@@ -2111,11 +2184,12 @@ public class HomeActivity extends Activity {
         }
         Trending.Pick pick = rowPicks.get(anchor);
         if (inFront && zone==Z_PICKS) {
-            ShelfHistory.mark(this,pick);
             if (pick.sweep) root.postDelayed(()->{
                 if (!isDestroyed() && inFront && zone==Z_PICKS && anchor==picksRow.anchor()
-                        && anchor<rowPicks.size() && rowPicks.get(anchor)==pick)
-                    trending.focusArtwork(pick,this::refreshReelPosters);
+                        && anchor<rowPicks.size() && rowPicks.get(anchor)==pick) {
+                    ShelfHistory.mark(this, pick);
+                    if (!essential) trending.focusArtwork(pick,this::refreshReelPosters);
+                }
             },300);
         }
         pickCaptionTitle.setText(pick.title);
@@ -2256,14 +2330,16 @@ public class HomeActivity extends Activity {
     }
 
     private void refreshWatchNext() {
-        if (continueWorker.isShutdown()) return;
+        if (lightHome() || homeStopped || continueWorker.isShutdown()) return;
         final int request=++continueGeneration;
         continueWorker.execute(() -> {
             if (request != continueGeneration) return;
             TitleLanguages metadata = new TitleLanguages(trending.titleLanguageCatalog());
             List<Trending.Pick> list = WatchNext.load(this, metadata::catalogTitle);
+            if (request != continueGeneration) return;
             List<Trending.Pick> sessions=RecentStore.load(this);
             TitleArtwork.resolveRecent(this,sessions);
+            if (request != continueGeneration) return;
             List<Trending.Pick> entries = new ArrayList<>(list);
             entries.addAll(sessions);
             if (!entries.isEmpty()) {
@@ -2307,7 +2383,7 @@ public class HomeActivity extends Activity {
     }
 
     private void onPicks(List<Trending.Pick> all) {
-        if (isDestroyed()) return;
+        if (appsOnly || homeStopped || isDestroyed()) return;
         recommendationCatalog=ContentLanguages.filter(all,trending.languages());
         updateRatedDiscovery();
         showChannels(appChannels);
@@ -2317,13 +2393,14 @@ public class HomeActivity extends Activity {
     private void updateRatedDiscovery() { updateRatedDiscovery(System.currentTimeMillis()); }
 
     private void updateRatedDiscovery(long now) {
+        if (appsOnly) return;
         int minimum = minimumImdbRating();
         List<Trending.Pick> rated = new ArrayList<>(recommendationCatalog);
         rated.removeIf(pick -> TitlePreferences.excluded(titles.hidden.keySet(), pick)
                 || !Recommendations.meetsImdbMinimum(pick, minimum));
         ShelfHistory.apply(this,rated,now);
-        Recommendations.Discovery picks = Recommendations.discovery(rated, now, discoveryTabEnabled(2));
-        watchSuggestions=Recommendations.watchNext(rated,recentPicks,picks,now);
+        Recommendations.Discovery picks = Recommendations.discovery(rated, now, !essential && discoveryTabEnabled(2));
+        if (!essential) watchSuggestions=Recommendations.watchNext(rated,recentPicks,picks,now);
         trendPicks = picks.trending();
         indiaPicks = picks.released();
         pickWindow = Recommendations.window(now);
@@ -2332,12 +2409,12 @@ public class HomeActivity extends Activity {
     private boolean shelfFocused() { return zone == Z_PICKS || zone == Z_TABS; }
 
     private void refreshDiscoveryShelf() {
-        if (zone != Z_MENU) buildPicksRow(picksRow.anchor(), true);
+        if (essential || zone != Z_MENU) buildPicksRow(picksRow.anchor(), true);
     }
 
     private void scheduleHomeShelfRotation() {
         root.removeCallbacks(rotateHomeShelf);
-        if (inFront && hasWindowFocus()) root.postDelayed(rotateHomeShelf, SHELF_ROTATION_MS);
+        if (!appsOnly && inFront && hasWindowFocus()) root.postDelayed(rotateHomeShelf, SHELF_ROTATION_MS);
     }
 
     private void rotateHomeShelf() {
@@ -2505,6 +2582,12 @@ public class HomeActivity extends Activity {
     }
 
     private void focusTabs(int t) {
+        if (essential) {
+            if (zone == Z_PICKS) focusTop(iconIdx);
+            else if (!rowPicks.isEmpty()) focusPicks(picksRow.anchor());
+            else focusDock(dockIdx);
+            return;
+        }
         boolean fromPicks = zone == Z_PICKS;
         zone = Z_TABS;
         scrollPage(0);
@@ -2574,7 +2657,8 @@ public class HomeActivity extends Activity {
         int row = gridIdx / GRID_COLS;
         int gridTop = gridTopDp();
         float rowTop = gridTop + row * (GRID_TILE_H + GRID_GAP_Y);
-        boolean animate = !scrollPage(px(Math.max(gridTop - 96, rowTop - 190)));
+        float offset = compactDock() ? Math.max(0, rowTop + GRID_TILE_H - 506) : Math.max(gridTop - 96, rowTop - 190);
+        boolean animate = !scrollPage(px(offset));
         setFocus(gridTiles.get(gridIdx), moving ? 1.18f : 1.10f, 11, animate);
         updateAmbient(animate);
         styleTop();
@@ -3187,6 +3271,11 @@ public class HomeActivity extends Activity {
     }
 
     private void back() {
+        if (zone == Z_MENU && choosingInitialLayout) {
+            // Back accepts the lightweight default and still opens the permission checklist.
+            chooseLayout(false, true);
+            return;
+        }
         if (splitSettings && !settingsSidebar && zone == Z_MENU) {
             focusSettingsSidebar();
             return;
@@ -4116,6 +4205,7 @@ public class HomeActivity extends Activity {
             refresh=true;
         }
         if (sectionsChanged) {
+            if (essential) renderHeaderWidgets();
             chanSignature = null;
             showChannels(appChannels);
             refreshChannels();
@@ -4824,6 +4914,37 @@ public class HomeActivity extends Activity {
         return s == null || s.length() <= max ? s : s.substring(0, max - 1).trim() + "…";
     }
 
+    private void addHomeLayoutSetting() {
+        String label = appsOnly ? "Apps only" : essential ? "Essential" : "Full";
+        addRow("Home layout", label + "  ›", this::openHomeLayout, false);
+    }
+
+    private void openHomeLayout() {
+        beginSettingsMenu(settingsAt, choosingInitialLayout ? "Choose your Home layout" : "Home layout");
+        addLayoutOption("Apps only", "Clock, dock and apps", true, false);
+        addLayoutOption("Essential", "Apps, one row, AQI and stocks", false, true);
+        addLayoutOption("Full", "Widgets, Continue Watching & more", false, false);
+        showMenu(510);
+        focusMenu(appsOnly ? 0 : essential ? 1 : 2);
+    }
+
+    private void addLayoutOption(String name, String detail, boolean apps, boolean oneRow) {
+        View option = addRow(name, detail, () -> chooseLayout(apps, oneRow), choosingInitialLayout);
+        SettingsPopup.setLayoutChoice(option, appsOnly == apps && essential == oneRow);
+    }
+
+    private void chooseLayout(boolean apps, boolean oneRow) {
+        SharedPreferences.Editor change = prefs.edit().putBoolean(APPS_ONLY, apps).putBoolean(ESSENTIAL, oneRow);
+        if (choosingInitialLayout) change.putBoolean("first_checklist_pending", true);
+        change.apply();
+        if (appsOnly != apps || essential != oneRow) {
+            // Keep first_setup_opened unset until the recreated Home displays the checklist.
+            recreate();
+        } else if (choosingInitialLayout) {
+            showFirstChecklist();
+        }
+    }
+
     private void openQuickSettings(int anchor) {
         settingsAt = anchor;
         settingsPopupMode = false;
@@ -4840,6 +4961,9 @@ public class HomeActivity extends Activity {
             label.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_setup_checklist, 0, 0, 0);
             label.setCompoundDrawablePadding(px(8));
         }
+        addHomeLayoutSetting();
+        if (lightHome()) addRow("Background", randomisingThemes() ? "In rotation  ›"
+                : wallpaperEnabled() ? "Wallpaper  ›" : activeTheme.label + "  ›", this::openAppearance, false);
         View divider = new View(this);
         divider.setBackgroundColor(theme.menuStroke);
         LinearLayout.LayoutParams separator = new LinearLayout.LayoutParams(-1, px(1));
@@ -5404,6 +5528,7 @@ public class HomeActivity extends Activity {
                 rebuildSettings(this::openAppearance);
             }, true, 74);
         }
+        addHomeLayoutSetting();
         addContentSwitch("Randomise Themes", this::randomisingThemes, () -> {
             SharedPreferences.Editor edit = prefs.edit();
             if (randomisingThemes()) edit.remove(HomeTheme.RANDOMISE_SINCE);
@@ -5516,18 +5641,19 @@ public class HomeActivity extends Activity {
     }
     private void openHeaderWidgets() {
         beginSettingsMenu(settingsAt, "Header widgets");
-        addContentSwitch("Show AQI, calendar and news", () -> sectionEnabled(HomeInsights.KEY),
+        if (!essential) addContentSwitch("Show AQI, calendar and news", () -> sectionEnabled(HomeInsights.KEY),
                 () -> setSectionVisibility(HomeInsights.KEY, !sectionEnabled(HomeInsights.KEY)));
         addRow("Market prices", marketQuotes.enabled().size() + " in rotation", this::openMarketSettings, false);
         for (HomeInsights.Widget widget : HomeInsights.Widget.values()) {
+            if (essential && widget != HomeInsights.Widget.AIR) continue;
             addContentSwitch(widget.label, () -> widget.enabled(this), () -> {
                 widget.setEnabled(this, !widget.enabled(this));
                 refreshHeaderWidgets();
             });
         }
-        addRow("News sources", null, this::openNewsSources, false);
+        if (!essential) addRow("News sources", null, this::openNewsSources, false);
         addRow("Weather location", weather.locationLabel(), this::openWeatherLocation, false);
-        for (HomeOptions.Metric metric : HomeOptions.Metric.values()) {
+        if (!essential) for (HomeOptions.Metric metric : HomeOptions.Metric.values()) {
             addContentSwitch(metric.label, () -> metric.shown(prefs), () -> {
                 prefs.edit().putBoolean(metric.key, !metric.shown(prefs)).apply();
                 refreshMeters();
@@ -5545,6 +5671,7 @@ public class HomeActivity extends Activity {
         settingsGrid = true;
         settingsColumns = 5;
         for (MarketQuotes.Group group : MarketQuotes.Group.values()) {
+            if (!marketQuotes.supports(group)) continue;
             LinearLayout section = new LinearLayout(this);
             TextView heading = new TextView(this);
             heading.setText(group.title);
@@ -5643,7 +5770,8 @@ public class HomeActivity extends Activity {
 
     private void refreshHeaderWidgets() {
         insights.invalidate();
-        showChannels(appChannels);
+        if (essential) renderHeaderWidgets();
+        else showChannels(appChannels);
         refreshOnline();
     }
 
@@ -5809,6 +5937,7 @@ public class HomeActivity extends Activity {
             menuClosed = () -> focusPicks(anchor);
             addTitleActions(pick);
         }
+        if (essential) { showMenu(430); return; }
         if (ContinueOptions.showTab(this)) addRow("Set up Continue Watching", null, this::openContinueSettings, false);
         if (discoveryTabEnabled(TAB_TRENDING) || discoveryTabEnabled(2)) addRow("Hide Trending and recent tabs", null, () -> {
             forYou = false;
@@ -7079,7 +7208,7 @@ public class HomeActivity extends Activity {
             return;
         }
         File file = f;
-        int screen = AerialQuality.hasUhdDisplay(this) ? 3840 : getResources().getDisplayMetrics().widthPixels;
+        int screen = !lowRam && AerialQuality.hasUhdDisplay(this) ? 3840 : getResources().getDisplayMetrics().widthPixels;
         artworkColours.execute(() -> decodeWallpaper(file, stamp, screen));
     }
 
@@ -7087,9 +7216,13 @@ public class HomeActivity extends Activity {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), o);
-        // Full size and full colour: at half size, or in 16-bit colour, a photo looks soft and skies band.
+        // Light layouts use at most one 720p-equivalent bitmap, regardless of the source size.
+        long pixelLimit = lightHome() ? 921_600L : 3_200_000L;
         o.inSampleSize = 1;
-        while (o.outWidth / (o.inSampleSize * 2) >= screen) o.inSampleSize *= 2;
+        while (o.outWidth / (o.inSampleSize * 2) >= screen
+                || ((lowRam || lightHome()) && (long)(o.outWidth / o.inSampleSize) * (o.outHeight / o.inSampleSize) > pixelLimit)) {
+            o.inSampleSize *= 2;
+        }
         o.inJustDecodeBounds = false;
         o.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
         Bitmap bmp = BitmapFactory.decodeFile(file.getPath(), o);
@@ -7135,6 +7268,8 @@ public class HomeActivity extends Activity {
         t.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         register(timeReceiver, t);
         homeStarted = true;
+        homeStopped = false;
+        trending.setHomeActive(!appsOnly);
         needsArtworkBudget = true;
         cardArtwork.resume();
         if (!titles.profile.equals(Profiles.active(this))) {
@@ -7164,24 +7299,11 @@ public class HomeActivity extends Activity {
         refreshHomeTheme();
         loadWallpaper();
         updateInfo();
-        refreshOnline();
-        background.execute(() -> {
-            List<Cricket.Match> saved = cricket.cached();
-            runOnUiThread(() -> {
-                if (!homeStarted || isDestroyed()) return;
-                if (matches.isEmpty() && !saved.isEmpty()) onMatches(saved);
-                refreshOnline();
-            });
-        });
-        // Right after the TV starts, its storage can be late: the saved picks may only now be readable.
-        if (trendPicks.isEmpty() || indiaPicks.isEmpty()) {
-            updateRatedDiscovery();
-            refreshDiscoveryShelf();
-        }
-        // Something new may have been watched while we were away.
-        refreshChannels();
-        refreshWatchNext();
-        root.postDelayed(rereadWatchNext,5000);root.postDelayed(rereadWatchNext,20000);
+        if (lightHome()) return;
+        // On cold start, populate Continue from the worker even while setup holds focus.
+        // Only repeat reads on later returns, after Home has drawn and input settles.
+        if (coldWatchNextRead) refreshWatchNext();
+        pendingReturnRead = true;
         try {
             getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, watchNextChanged);
             observingWatchNext = true;
@@ -7191,7 +7313,42 @@ public class HomeActivity extends Activity {
     }
 
     /** Apps update Watch Next a few seconds after you leave them (Netflix does): reread it then, once things settle. */
-    private boolean observingWatchNext;
+    private boolean observingWatchNext, pendingReturnRead, homeStopped, rowsChangedWhileAway;
+    private boolean coldWatchNextRead = true;
+    private final Runnable refreshAfterReturn = new Runnable() {
+        @Override public void run() {
+            if (!inFront || !hasWindowFocus() || isDestroyed()) return;
+            if (moving || pressedHere != 0 || (lastKeyAt > 0 && android.os.SystemClock.uptimeMillis() - lastKeyAt < 600)) {
+                root.postDelayed(this, 700);
+                return;
+            }
+            if (!lightHome() && pendingReturnRead) {
+                pendingReturnRead = false;
+                if (rowsChangedWhileAway) {
+                    rowsChangedWhileAway = false;
+                    showChannels(appChannels);
+                }
+                if (sportEnabled("cricket") && matches.isEmpty()) background.execute(() -> {
+                    List<Cricket.Match> saved = cricket.cached();
+                    runOnUiThread(() -> {
+                        if (homeStarted && !isDestroyed() && matches.isEmpty() && !saved.isEmpty()) onMatches(saved);
+                    });
+                });
+                if (lastPublisherRead == 0 || android.os.SystemClock.elapsedRealtime() - lastPublisherRead >= 60_000)
+                    refreshChannels();
+                root.removeCallbacks(rereadWatchNext);
+                if (!coldWatchNextRead) refreshWatchNext();
+                coldWatchNextRead = false;
+                if (!observingWatchNext) root.postDelayed(rereadWatchNext, 5000);
+            }
+            refreshOnline();
+        }
+    };
+
+    private void scheduleReturnRead() {
+        root.removeCallbacks(refreshAfterReturn);
+        if (inFront && hasWindowFocus()) root.postDelayed(refreshAfterReturn, 850);
+    }
     private final android.database.ContentObserver watchNextChanged = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
         @Override public void onChange(boolean selfChange) {
             if (!homeStarted) return;
@@ -7263,9 +7420,13 @@ public class HomeActivity extends Activity {
         homeContent.setTranslationY(0f);
         homeReturnPending = true;
         homeStarted = false;
+        homeStopped = true;
+        coldWatchNextRead = false;
+        trending.setHomeActive(false);
+        root.removeCallbacks(refreshAfterReturn);
         continueGeneration++;
         cardArtwork.suspend();
-        if (trimOnStop) {
+        if (trimOnStop || lowRam) {
             cardArtwork.releaseCachedBitmaps();
             trimOnStop = false;
         }
@@ -7349,7 +7510,7 @@ public class HomeActivity extends Activity {
         // Give Android time to bind the service after Sweep TV (re)starts before calling it stopped.
         root.removeCallbacks(checkService);
         root.postDelayed(checkService, 6000);
-        refreshOnline();   // back on the home screen: catch up on anything that went stale meanwhile
+        scheduleReturnRead();
         InstallCount.onLaunch(this, background);
         if (appsOrder() == ORDER_RECENT && !moving && !recentSig.equals(String.join(",", RecentApps.all(this)))) {
             String focused = zone == Z_GRID && dockCount + gridIdx < apps.size() ? apps.get(dockCount + gridIdx).pkg : null;
@@ -7416,6 +7577,7 @@ public class HomeActivity extends Activity {
         horizontalKey = 0;
         SleepService.learn(null);
         inFront = false;
+        root.removeCallbacks(refreshAfterReturn);
         root.removeCallbacks(offerSweepUpdate);
         root.removeCallbacks(refreshChangedApps);
         scheduleHomeShelfRotation();
@@ -7429,6 +7591,7 @@ public class HomeActivity extends Activity {
     private void showMarket() { showMarket(false); }
 
     private void showMarket(boolean animate) {
+        if (appsOnly || choosingInitialLayout) return;
         List<MarketQuotes.Asset> selected=marketQuotes.enabled();
         marketCard.setVisibility(selected.isEmpty()?View.GONE:View.VISIBLE);
         if (selected.isEmpty()) {
@@ -7443,7 +7606,7 @@ public class HomeActivity extends Activity {
 
     private void scheduleMarketRotation() {
         insightTimer.removeCallbacks(rotateMarket);
-        if(marketQuotes==null)return;
+        if(appsOnly || choosingInitialLayout || marketQuotes==null)return;
         if(inFront&&hasWindowFocus()&&marketQuotes.enabled().size()>1) {
             insightTimer.postDelayed(rotateMarket,10_000);
         } else {
@@ -7474,6 +7637,32 @@ public class HomeActivity extends Activity {
             Log.i(TAG, "Refresh skipped: " + (!inFront ? "another app in front" : !hasWindowFocus() ? "screensaver or dialog on top" : "display off"));
             return;
         }
+        // Only the Sweep TV release channel may notify here; dependency checks run during maintenance.
+        background.execute(() -> {
+            SelfUpdate.checkIfStale(getApplicationContext());
+            runOnUiThread(() -> {
+                if (!inFront || !SweepInstaller.visible(this)) return;
+                onUpdates();
+                root.removeCallbacks(offerSweepUpdate);
+                if (sweepUpdate() != null) root.postDelayed(offerSweepUpdate, 3500);
+            });
+        });
+        if (lightHome()) {
+            refreshDailyWallpaper();
+            nextFromFolder();
+            if (essential && !choosingInitialLayout) {
+                trending.refreshIfStale(this::onPicks);
+                renderHeaderWidgets();
+                insights.refresh(state -> {
+                    if (isDestroyed()) return;
+                    insightState = state;
+                    if (inFront) renderHeaderWidgets();
+                });
+                showMarket();
+                marketQuotes.refresh(this::showMarket);
+            }
+            return;
+        }
         long window = Recommendations.window(System.currentTimeMillis());
         if (recommendationWindow != window) showChannels(appChannels);
         if (pickWindow != window && !shelfFocused()) refreshDiscoveryShelf();
@@ -7496,16 +7685,6 @@ public class HomeActivity extends Activity {
         refreshMusic();
         showMarket();
         marketQuotes.refresh(this::showMarket);
-        // Only the Sweep TV release channel may notify here; dependency checks run during maintenance.
-        background.execute(() -> {
-            SelfUpdate.checkIfStale(getApplicationContext());
-            runOnUiThread(() -> {
-                if (!inFront || !SweepInstaller.visible(this)) return;
-                onUpdates();
-                root.removeCallbacks(offerSweepUpdate);
-                if (sweepUpdate() != null) root.postDelayed(offerSweepUpdate, 3500);
-            });
-        });
         if (prefs.getBoolean("youtube_art", false)) RecentStore.upgradeArtwork(this, () -> {
             // Sharper YouTube pictures arrived: redraw Continue Watching.
             recentPicks = updateContinueSources(rereadContinueSessions());
@@ -7530,7 +7709,7 @@ public class HomeActivity extends Activity {
             scheduleHomeReturn();
             remindAboutSetup();
             refreshHomeTheme();
-            refreshOnline();
+            scheduleReturnRead();
         }
     }
 
@@ -7555,6 +7734,8 @@ public class HomeActivity extends Activity {
             recreate();
             return;
         }
+        // A second Home intent must not dismiss the initial choice.
+        if (choosingInitialLayout) return;
         SleepService.learn(null);  // Home while "Waiting for a button…": stop listening
         // Keep the Continue card selected when returning from a title or pressing Home on the shelf.
         boolean returnToContinue = continueShelfPinned && tabIdx == 0 && shelfFocused() && !rowPicks.isEmpty();

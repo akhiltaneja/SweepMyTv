@@ -25,6 +25,57 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29)
 public class SetupChecklistTest {
+    private static void assertLayoutChoices(HomeActivity home, int active) throws Exception {
+        List<?> rows = (List<?>) field(home, "menuItems");
+        assertEquals(3, rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            View row = (View) rows.get(i);
+            assertEquals(i == active, row.isSelected());
+            assertTrue(row.getContentDescription().toString().endsWith(i == active ? ", on" : ", off"));
+            android.widget.TextView label = row.findViewById(R.id.input_label);
+            assertNotNull(label.getCompoundDrawablesRelative()[0]);
+            assertNull(row.findViewWithTag("selection-tick"));
+        }
+    }
+
+    @Test public void firstHomePickerPersistsAppsOnlyAndIsReachableFromAppearance() throws Exception {
+        var app = RuntimeEnvironment.getApplication();
+        var installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+        installed.firstInstallTime = installed.lastUpdateTime = 1000L;
+        Shadows.shadowOf(app.getPackageManager()).installPackage(installed);
+        try (var controller = Robolectric.buildActivity(HomeActivity.class).setup()) {
+            HomeActivity home = controller.get();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("Choose your Home layout", field(home, "settingsHeading"));
+            assertLayoutChoices(home, 1);
+            call(home, "focusMenu", new Class[]{int.class}, 2);
+            assertLayoutChoices(home, 1);
+            selectSetting(home, "Apps only");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            home = controller.get();
+            assertEquals("Finish setup", field(home, "settingsHeading"));
+            assertEquals(true, field(home, "appsOnly"));
+            assertNull(Shadows.shadowOf(home).getLastRequestedPermission());
+        }
+        try (var controller = Robolectric.buildActivity(HomeActivity.class).setup()) {
+            HomeActivity home = controller.get();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse((boolean) field(home, "firstSetupPending"));
+            assertEquals(true, field(home, "appsOnly"));
+            call(home, "openAppearance", new Class[]{});
+            selectSetting(home, "Home layout");
+            assertEquals("Home layout", field(home, "settingsHeading"));
+            assertEquals(0, field(home, "menuIdx"));
+            assertLayoutChoices(home, 0);
+            selectSetting(home, "Essential");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            home = controller.get();
+            assertEquals(true, field(home, "essential"));
+            assertEquals(false, field(home, "appsOnly"));
+            assertFalse((boolean) field(home, "firstSetupPending"));
+        }
+    }
+
     static void installListingsPermission() {
         android.content.pm.PermissionInfo info = new android.content.pm.PermissionInfo();
         info.name = "android.permission.READ_TV_LISTINGS";
@@ -66,6 +117,11 @@ public class SetupChecklistTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             var shadow = Shadows.shadowOf(activity);
             assertNull(shadow.getLastRequestedPermission());
+            assertEquals("Choose your Home layout", field(activity, "settingsHeading"));
+            assertEquals(java.util.Arrays.asList("Apps only", "Essential", "Full"), menuLabels(activity));
+            assertEquals(1, field(activity, "menuIdx"));
+            selectSetting(activity, "Essential");
+            assertNull(shadow.getLastRequestedPermission());
             assertEquals("Finish setup", field(activity, "settingsHeading"));
             assertTrue(menuLabels(activity).contains("1. Make Sweep TV my Home"));
             assertTrue(menuLabels(activity).contains("4. Set up Aerial Views"));
@@ -105,6 +161,11 @@ public class SetupChecklistTest {
             HomeActivity activity = controller.get();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertEquals(false, call(activity, "needsHomeSetup", new Class[]{}));
+            assertEquals("Choose your Home layout", field(activity, "settingsHeading"));
+            selectSetting(activity, "Full");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            activity = controller.get();
+            assertEquals(false, field(activity, "essential"));
             assertTrue(HomeOptions.prefs(activity).getBoolean("first_setup_opened", false));
             assertEquals("Finish setup", field(activity, "settingsHeading"));
             assertTrue(menuLabels(activity).contains("2. Read TV listings"));

@@ -10,7 +10,7 @@ import java.util.function.IntFunction;
 
 /** A bounded circular title reel. Logical titles repeat; views and artwork caches do not grow. */
 public class PicksRow extends ViewGroup {
-    static final int CARD_H = 186, SMALL_W = CARD_H * 2 / 3, GAP = 18, LEFT = 40;
+    static final int CARD_H = 186, SMALL_W = CARD_H * 2 / 3, GAP = 12, LEFT = 40;
     private final float dp;
     private int cardWidth = SMALL_W, cardHeight = CARD_H;
     private int logicalCount, selected, cycle;

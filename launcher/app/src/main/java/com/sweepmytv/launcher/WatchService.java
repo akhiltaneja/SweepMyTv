@@ -38,39 +38,54 @@ public class WatchService extends NotificationListenerService {
     /** One app's session: what it's playing and the pending "it's been playing 20 s" check. */
     private final class Watch extends MediaController.Callback {
         final MediaController c;
+        final String pkg;
+        String appName;
+        boolean playing;
+        String reportedTitle = "";
         String title = "";
         final Runnable save = this::save;
 
-        Watch(MediaController c) { this.c = c; }
+        Watch(MediaController c, String pkg) { this.c = c; this.pkg = pkg; }
 
-        @Override public void onMetadataChanged(MediaMetadata m) { update(); }
-        @Override public void onPlaybackStateChanged(PlaybackState s) { update(); }
+        // Position updates can arrive many times per second. Use the event payload
+        // instead of querying the player and PackageManager on the remote's main looper.
+        @Override public void onMetadataChanged(MediaMetadata m) {
+            String next = mediaTitle(m);
+            if (reportedTitle.equals(next)) return;
+            reportedTitle = next;
+            update();
+        }
+
+        @Override public void onPlaybackStateChanged(PlaybackState s) {
+            boolean next = isPlaying(s);
+            if (playing == next) return;
+            playing = next;
+            update();
+        }
         @Override public void onSessionDestroyed() { stop(this); }
 
         void update() {
-            String now = text(c.getMetadata(), MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_TITLE);
-            // A player can tear down between calls. Use one playback-state snapshot.
-            PlaybackState state = c.getPlaybackState();
-            boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
-            if (!playing || now.isEmpty() || isAppName(c.getPackageName(), now)) {
-                main.removeCallbacks(save);
-                title = "";
-                return;
+            String next = playing ? reportedTitle : "";
+            if (!next.isEmpty()) {
+                if (appName == null) appName = appLabel(pkg);
+                String normalized = squash(next);
+                // Non-Latin titles can normalize to an empty string. Keep them.
+                if (!normalized.isEmpty() && appName.contains(normalized)) next = "";
             }
-            if (!now.equals(title)) {  // a new title started: wait 20 s before saving it
-                title = now;
-                main.removeCallbacks(save);
-                main.postDelayed(save, MIN_PLAY_MS);
-            }
+            if (next.equals(title)) return;
+            title = next;
+            main.removeCallbacks(save);
+            if (!title.isEmpty()) main.postDelayed(save, MIN_PLAY_MS);
         }
 
         void save() {
+            if (watching.get(c) != this || title.isEmpty() || !isPlaying(c.getPlaybackState())) return;
             MediaMetadata m = c.getMetadata();
-            if (m == null || !title.equals(text(m, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_TITLE))) return;
+            if (!title.equals(mediaTitle(m))) return;
             String sub = text(m, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_ARTIST,
                     MediaMetadata.METADATA_KEY_ALBUM);
             Bitmap art = art(m);
-            RecentStore.record(WatchService.this, c.getPackageName(), title, sub, art);
+            RecentStore.record(WatchService.this, pkg, title, sub, art);
         }
     }
 
@@ -125,15 +140,17 @@ public class WatchService extends NotificationListenerService {
             if (!active.contains(w.c.getSessionToken())) stop(w);
         }
         for (MediaController c : list) {
-            if (!watched(c.getPackageName())) continue;
             boolean known = false;
             for (MediaController k : watching.keySet()) if (k.getSessionToken().equals(c.getSessionToken())) known = true;
             if (known) continue;
-            Log.i("GlassRecent", "Listening to " + c.getPackageName());
-            Watch w = new Watch(c);
+            String pkg = c.getPackageName();
+            if (pkg == null || !watched(pkg)) continue;
+            Log.i("GlassRecent", "Listening to " + pkg);
+            Watch w = new Watch(c, pkg);
             watching.put(c, w);
             c.registerCallback(w, main);
-            w.update();
+            w.onMetadataChanged(c.getMetadata());
+            w.onPlaybackStateChanged(c.getPlaybackState());
         }
     }
 
@@ -148,15 +165,20 @@ public class WatchService extends NotificationListenerService {
         return true;
     }
 
-    /** True when the "title" is just the app's name, e.g. Prime Video's "PrimeVideo". */
-    private boolean isAppName(String pkg, String title) {
+    private static String mediaTitle(MediaMetadata m) {
+        return text(m, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_TITLE);
+    }
+
+    private static boolean isPlaying(PlaybackState state) {
+        return state != null && state.getState() == PlaybackState.STATE_PLAYING;
+    }
+
+    /** Used to ignore app-name placeholders such as Prime Video's "PrimeVideo". */
+    private String appLabel(String pkg) {
         try {
-            String app = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString();
-            String t = squash(title), a = squash(app);
-            // Non-Latin titles (Hindi, Tamil…) squash to nothing: those are real titles, never the app's name.
-            return !t.isEmpty() && (t.equals(a) || a.contains(t));
+            return squash(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString());
         } catch (Exception e) {
-            return false;
+            return "";
         }
     }
 

@@ -75,11 +75,19 @@ final class TitlePreferences {
     }
 
     File poster(Trending.Pick pick) {
+        return poster(pick, System.currentTimeMillis());
+    }
+
+    File poster(Trending.Pick pick, long now) {
         if (pick.alternatePoster != null) {
             String key = id(pick);
             if (key != null && prefs.contains(POSTER + key)) {
                 File choice = prefs.getBoolean(POSTER + key, false) ? pick.alternatePoster : pick.catalogPoster;
                 if (ArtworkAssets.portrait(choice)) return choice;
+            }
+            if (pick.sweep) {
+                File daily = ArtworkRotation.portrait(pick.catalogPoster, pick.alternatePoster, now);
+                if (ArtworkAssets.portrait(daily)) return daily;
             }
         }
         File current = ArtworkAssets.titlePoster(pick);

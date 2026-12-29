@@ -1,11 +1,18 @@
 {
   "schema_version": 1,
   "product": "Sweep TV",
-  "version": "1.3.0-sweep.214",
-  "version_code": 260,
-  "date": "2026-12-27",
+  "version": "1.3.0-sweep.220",
+  "version_code": 266,
+  "date": "2026-12-30",
   "distribution": "managed",
   "notes": [
+    "Choose Apps only, Essential or Full on first launch. The checked switch on the left marks the active layout. Switch later in Quick settings or Sweep TV settings → Appearance → Home layout.",
+    "Closer poster spacing and a shorter gap above recommendations keep more of Home together.",
+    "Both lighter layouts support wallpapers. Essential shows AQI and a single rotating stock or index tile. It skips news, calendars, device metrics and extra shelves.",
+    "Home pauses recommendation work while you use another app. Returning to Home defers catalogue and TV listing checks until navigation settles.",
+    "Remote navigation skips unnecessary shortcut lookups. Playback tracking avoids repeated metadata requests for the same title.",
+    "Sweep recommendations alternate between available portrait posters daily. Your own poster choices stay in place.",
+    "Visible cards can prepare a second poster in the background after the first image appears.",
     "Home offers Update now or Later when a newer release is published. Later postpones the reminder for a day. The bell and System settings remain available.",
     "After you allow Sweep TV to install an update, the requested release can continue without a second trip to Settings.",
     "Home prepares nearby posters before they scroll into view and saves thumbnail copies separately from loading.",
@@ -89,7 +96,7 @@
     "repository": "Gathin23/cleanyourtv",
     "release": "v3.8.0",
     "commit": "2e51b2920d3c1162cdc1cbbcb760ff745a34e29a",
-    "reviewed_on": "2026-12-27",
+    "reviewed_on": "2026-12-30",
     "review_scope": "Reviewed Home key handling, network lookup, service recovery and launcher handover. Sweep TV retains its own D-pad pacing and verified Home setup."
   },
   "components": [

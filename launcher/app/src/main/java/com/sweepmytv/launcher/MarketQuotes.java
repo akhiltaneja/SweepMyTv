@@ -102,12 +102,16 @@ final class MarketQuotes implements AutoCloseable {
                     break;
                 default:
                     source = "Yahoo Finance";
-                    url = "https://query1.finance.yahoo.com/v8/finance/chart/"
-                            + symbol.replace("^", "%5E") + "?range=5d&interval=1d";
+                    url = chartUrl();
                     intervalMinutes = 20;
                     maxAge = WEEK;
                     break;
             }
+        }
+
+        String chartUrl() {
+            return "https://query1.finance.yahoo.com/v8/finance/chart/"
+                    + symbol.replace("^", "%5E") + "?range=5d&interval=1d";
         }
     }
 
@@ -151,11 +155,17 @@ final class MarketQuotes implements AutoCloseable {
                 java.time.LocalDate.parse(response.getString("date")));
     }
 
-    MarketQuotes(Context context) {
+    private final boolean stocksOnly;
+
+    MarketQuotes(Context context) { this(context, false); }
+
+    MarketQuotes(Context context, boolean stocksOnly) {
+        this.stocksOnly = stocksOnly;
         store=context.getSharedPreferences("market_quotes",Context.MODE_PRIVATE);
         options=HomeOptions.prefs(context);
         try { fx = parseFx(new JSONObject(store.getString("usd_inr", "{}"))); } catch (Exception ignored) { }
         for (Asset asset:Asset.values()) {
+            if (!supports(asset.group)) continue;
             try {
                 JSONObject saved=new JSONObject(store.getString(asset.key,"{}"));
                 quotes.put(asset,new Quote(saved.optDouble("price"),saved.optLong("at"),saved.optString("session")));
@@ -169,8 +179,12 @@ final class MarketQuotes implements AutoCloseable {
         return result;
     }
 
+    boolean supports(Group group) {
+        return !stocksOnly || group == Group.MAG7 || group == Group.INDIA || group == Group.INDICES;
+    }
+
     boolean isEnabled(Asset asset) {
-        return options.getBoolean(asset.key, asset.defaultEnabled);
+        return supports(asset.group) && options.getBoolean(asset.key, asset.defaultEnabled);
     }
 
     void setEnabled(Asset asset, boolean enabled) {
@@ -234,8 +248,11 @@ final class MarketQuotes implements AutoCloseable {
             worker.execute(()->{
                 Quote value=null;
                 try {
-                    String body=HomeInsights.get(asset.url,128000,asset.feed == Feed.NASDAQ || asset.feed == Feed.CHART ? "Mozilla/5.0" : "SweepTV/1.0");
-                    Quote candidate=parse(asset,new JSONObject(body));
+                    // Essential uses one chart request per stock or index, without a second provider retry.
+                    String url = stocksOnly ? asset.chartUrl() : asset.url;
+                    String body=HomeInsights.get(url,128000,asset.feed == Feed.NASDAQ || asset.feed == Feed.CHART ? "Mozilla/5.0" : "SweepTV/1.0");
+                    JSONObject json = new JSONObject(body);
+                    Quote candidate = stocksOnly ? parseChart(asset, json) : parse(asset, json);
                     if(candidate.valid(asset,System.currentTimeMillis())) value=candidate;
                 } catch(Exception ignored) { }
                 Quote result=value;
@@ -263,16 +280,7 @@ final class MarketQuotes implements AutoCloseable {
                 throw new IllegalArgumentException("Unexpected metal currency or symbol");
             return new Quote(json.getDouble("price"),Instant.parse(json.getString("updatedAt")).toEpochMilli(),"");
         }
-        if (asset.feed == Feed.CHART) {
-            JSONObject data = json.getJSONObject("chart").getJSONArray("result").getJSONObject(0).getJSONObject("meta");
-            boolean points = asset.nativeUnit == Unit.POINTS;
-            if (!asset.symbol.equals(data.getString("symbol"))
-                    || (points ? !"INDEX".equals(data.getString("instrumentType"))
-                    : !"EQUITY".equals(data.getString("instrumentType")) || !asset.nativeUnit.name().equals(data.getString("currency")))) {
-                throw new IllegalArgumentException("Unexpected chart symbol, type or currency");
-            }
-            return new Quote(data.getDouble("regularMarketPrice"), data.getLong("regularMarketTime") * 1000, "Last quote");
-        }
+        if (asset.feed == Feed.CHART) return parseChart(asset, json);
         JSONObject data=json.getJSONObject("data");
         if(!asset.symbol.equals(data.getString("symbol"))) throw new IllegalArgumentException("Unexpected Nasdaq symbol");
         String market=data.optString("marketStatus");
@@ -283,6 +291,17 @@ final class MarketQuotes implements AutoCloseable {
             throw new IllegalArgumentException("No timestamped Nasdaq quote");
         }
         return secondary!=null&&secondary.at>primary.at?secondary:primary;
+    }
+
+    static Quote parseChart(Asset asset, JSONObject json) throws Exception {
+        JSONObject data = json.getJSONObject("chart").getJSONArray("result").getJSONObject(0).getJSONObject("meta");
+        boolean points = asset.nativeUnit == Unit.POINTS;
+        if (!asset.symbol.equals(data.getString("symbol"))
+                || (points ? !"INDEX".equals(data.getString("instrumentType"))
+                : !"EQUITY".equals(data.getString("instrumentType")) || !asset.nativeUnit.name().equals(data.getString("currency")))) {
+            throw new IllegalArgumentException("Unexpected chart symbol, type or currency");
+        }
+        return new Quote(data.getDouble("regularMarketPrice"), data.getLong("regularMarketTime") * 1000, "Yahoo Finance");
     }
 
     private static Quote nasdaqTrade(JSONObject trade,String market) {

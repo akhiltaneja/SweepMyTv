@@ -51,12 +51,27 @@ final class CatalogStorage {
             pinned.add(resume.image);
             pinned.add(resume.resumeBanner);
         }
+        trimFiles(managedFiles(root),pinned,BUDGET,Math.max(0,RESERVE-root.getUsableSpace()));
+    }
+    private static List<File> managedFiles(File root) {
         List<File> files=new ArrayList<>();
         for (String path:List.of("trending/sweep","trending/sweep/alternates","recent/regional-portraits")) {
             File[] group=new File(root,path).listFiles((dir,name)->name.matches("[a-f0-9]{64}[.]jpg"));
             if (group!=null) Collections.addAll(files,group);
         }
-        trimFiles(files,pinned,BUDGET,Math.max(0,RESERVE-root.getUsableSpace()));
+        return files;
+    }
+    // Optional downloads may use spare space but must never displace a primary.
+    static void trimAlternates(Context context, File directory) {
+        File root=context.getExternalFilesDir(null);
+        if (root==null) return;
+        long available=BUDGET;
+        List<File> optional=new ArrayList<>();
+        for (File file:managedFiles(root)) {
+            if (directory.equals(file.getParentFile())) optional.add(file);
+            else available-=file.length();
+        }
+        trimFiles(optional,Collections.emptySet(),Math.max(0,available),0);
     }
     static void trimFiles(List<File> files,Set<File> pinned,long budget,long reclaim) {
         long bytes=0;

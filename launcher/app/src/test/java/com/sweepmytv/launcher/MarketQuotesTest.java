@@ -53,6 +53,23 @@ public class MarketQuotesTest {
         assertTrue(Double.isNaN(MarketQuotes.convert(10, MarketQuotes.Unit.USD, MarketQuotes.Unit.INR, Double.NaN)));
     }
 
+    @Test public void essentialStockChartRequiresMatchingEquityAndCurrency() throws Exception {
+        MarketQuotes.Asset stock = MarketQuotes.Asset.NVDA;
+        assertTrue(stock.chartUrl().contains("/chart/NVDA?"));
+        JSONObject meta = new JSONObject().put("symbol", "NVDA").put("currency", "USD")
+                .put("instrumentType", "EQUITY").put("regularMarketPrice", 125.75).put("regularMarketTime", 1794563884L);
+        JSONObject json = new JSONObject().put("chart", new JSONObject().put("result",
+                new org.json.JSONArray().put(new JSONObject().put("meta", meta))));
+        MarketQuotes.Quote quote = MarketQuotes.parseChart(stock, json);
+        assertEquals("Yahoo Finance", quote.session);
+        assertEquals(125.75, quote.price, 0);
+        assertThrows(IllegalArgumentException.class, () -> MarketQuotes.parseChart(MarketQuotes.Asset.AAPL, json));
+        meta.put("currency", "INR");
+        assertThrows(IllegalArgumentException.class, () -> MarketQuotes.parseChart(stock, json));
+        meta.put("currency", "USD").put("instrumentType", "INDEX");
+        assertThrows(IllegalArgumentException.class, () -> MarketQuotes.parseChart(stock, json));
+    }
+
     @Test public void chartChecksTheInstrumentAndPreservesNativeInr() throws Exception {
         JSONObject meta = new JSONObject().put("symbol", "RELIANCE.NS").put("currency", "INR")
                 .put("instrumentType", "EQUITY").put("regularMarketPrice", 1339.7).put("regularMarketTime", 1794563884L);

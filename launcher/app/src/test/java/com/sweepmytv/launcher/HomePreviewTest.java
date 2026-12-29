@@ -56,6 +56,129 @@ public class HomePreviewTest {
     private static final int[] COLORS = {0xFF161719, 0xFF121212, 0xFFFAFAFA, 0xFF0865CE, 0xFF1028A5,
             0xFFEA1015, 0xFF21174B, 0xFFFF762B, 0xFFFA2255, 0xFF2C5E69, 0xFF595C65, 0xFF375462, 0xFF9638D8};
 
+    @Test public void appsOnlyKeepsDockAndSkipsContentRows() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("home", 0).edit()
+                .putBoolean("home_apps_only", true).putBoolean("first_setup_opened", true).apply();
+        try (org.robolectric.android.controller.ActivityController<HomeActivity> controller =
+                     Robolectric.buildActivity(HomeActivity.class).setup().visible()) {
+            HomeActivity home = controller.get();
+            assertEquals(View.VISIBLE, home.findViewById(R.id.dock).getVisibility());
+            assertTrue(((ViewGroup) home.findViewById(R.id.dock)).getChildCount() > 0);
+            assertEquals(0, ((ViewGroup) home.findViewById(R.id.channels)).getChildCount());
+            assertEquals(0, ((ViewGroup) home.findViewById(R.id.picks)).getChildCount());
+            assertEquals(View.GONE, home.findViewById(R.id.top_air).getVisibility());
+            assertEquals(View.GONE, home.findViewById(R.id.market_card).getVisibility());
+        }
+    }
+
+    @Test public void essentialLimitsHeaderAndRequestsWithoutChangingFull() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        var options = HomeOptions.prefs(app);
+        options.edit().putBoolean("home_essential", true).putBoolean("first_setup_opened", true)
+                .putBoolean("insights", true).putBoolean("insight_news", true)
+                .putBoolean("insight_festivals", true).apply();
+        try (var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible()) {
+            HomeActivity home = controller.get();
+            drain(home);
+            HomeInsights insights = (HomeInsights) field(home, "insights");
+            assertEquals(java.util.EnumSet.of(HomeInsights.Widget.AIR), insights.requestedWidgets());
+            assertEquals(View.GONE, home.findViewById(R.id.top_insights).getVisibility());
+            assertEquals(View.VISIBLE, home.findViewById(R.id.top_air).getVisibility());
+            assertEquals(View.VISIBLE, home.findViewById(R.id.market_card).getVisibility());
+            MarketQuotes stocks = (MarketQuotes) field(home, "marketQuotes");
+            assertEquals(List.of(MarketQuotes.Asset.NVDA), stocks.enabled());
+            assertFalse(stocks.supports(MarketQuotes.Group.METALS));
+            assertFalse(stocks.supports(MarketQuotes.Group.CRYPTO));
+            assertTrue(stocks.supports(MarketQuotes.Group.INDIA));
+            call(home, "openHeaderWidgets", new Class[]{});
+            assertTrue(menuLabels(home).contains("Show AQI"));
+            assertFalse(menuLabels(home).contains("News sources"));
+            selectSetting(home, "Show AQI");
+            assertTrue(insights.requestedWidgets().isEmpty());
+            assertEquals(View.GONE, home.findViewById(R.id.top_air).getVisibility());
+            selectSetting(home, "Show AQI");
+            assertEquals(View.VISIBLE, home.findViewById(R.id.top_air).getVisibility());
+        }
+        options.edit().putBoolean("home_essential", false).apply();
+        try (var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible()) {
+            HomeActivity full = controller.get();
+            assertEquals(java.util.EnumSet.allOf(HomeInsights.Widget.class),
+                    ((HomeInsights) field(full, "insights")).requestedWidgets());
+            assertEquals(List.of(MarketQuotes.Asset.BTC, MarketQuotes.Asset.NVDA, MarketQuotes.Asset.GOLD),
+                    ((MarketQuotes) field(full, "marketQuotes")).enabled());
+        }
+    }
+
+    @Test public void essentialShowsOnlyOneBoundedReelAndSkipsTabFocus() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("home", 0).edit().putBoolean("home_essential", true)
+                .putBoolean("first_setup_opened", true).apply();
+        try (var controller = Robolectric.buildActivity(HomeActivity.class).setup().visible()) {
+            HomeActivity home = controller.get();
+            drain(home);
+            List<Trending.Pick> pool = new java.util.ArrayList<>();
+            for (int i = 0; i < 30; ++i) {
+                Trending.Pick pick = new Trending.Pick();
+                pick.sweep = true;
+                pick.tab = Trending.TRENDING;
+                pick.title = "Film " + i;
+                pick.kind = "movie";
+                pick.externalId = "id-" + i;
+                pick.pkg = PACKAGES[1];
+                pick.releaseDate = java.time.LocalDate.now().minusDays(i).toString();
+                pick.ratingSource = "IMDb";
+                pick.rating = i % 2 == 0 ? 4f : 8f;
+                pick.overview = "Overview";
+                pick.poster = new File(app.getCacheDir(), i + ".jpg");
+                pick.intentUri = "netflix://watch/" + i;
+                pick.lang = "en";
+                pool.add(pick);
+            }
+            new TitlePreferences(app).hide(pool.get(1));
+            call(home, "refreshTitleChoices", new Class[]{});
+            List<Trending.Pick> jobs = ((Trending)field(home, "trending")).essentialPosters(pool, System.currentTimeMillis());
+            assertEquals(12, jobs.size());
+            assertFalse(jobs.contains(pool.get(1)));
+            assertTrue(jobs.stream().allMatch(p -> p.rating >= 6));
+            View root = (View) field(home, "root");
+            call(home, "onPicks", new Class[]{List.class}, java.util.Collections.emptyList());
+            layout(root);
+            call(home, "focusDock", new Class[]{int.class}, 0);
+            call(home, "onPicks", new Class[]{List.class}, pool);
+            layout(root);
+            View focused = (View) field(home, "focusedView");
+            assertEquals(call(home, "rectOf", new Class[]{View.class}, focused), field(home, "ringNow"));
+            assertEquals(jobs, field(home, "rowPicks"));
+            assertEquals(false, field(home, "observingWatchNext"));
+            assertEquals(View.GONE, home.findViewById(R.id.tab_recent).getVisibility());
+            assertEquals(View.GONE, home.findViewById(R.id.tab_india).getVisibility());
+            assertEquals(0, ((ViewGroup)home.findViewById(R.id.channels)).getChildCount());
+            key(home, KeyEvent.KEYCODE_DPAD_UP);
+            assertEquals(field(home, "Z_PICKS"), field(home, "zone"));
+            key(home, KeyEvent.KEYCODE_DPAD_UP);
+            assertEquals(field(home, "Z_TOP"), field(home, "zone"));
+            call(home, "onPicks", new Class[]{List.class}, java.util.Collections.emptyList());
+            assertEquals(314, call(home, "gridTopDp", new Class[]{}));
+        }
+    }
+
+    @Test public void firstHomePickerPreview() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        PackageInfo installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+        installed.firstInstallTime = installed.lastUpdateTime = 1000L;
+        Shadows.shadowOf(app.getPackageManager()).installPackage(installed);
+        try (var controller = Robolectric.buildActivity(HomeActivity.class).setup()) {
+            HomeActivity home = controller.get();
+            drain(home);
+            assertEquals("Choose your Home layout", field(home, "settingsHeading"));
+            assertEquals(1, field(home, "menuIdx"));
+            View root = home.findViewById(R.id.root);
+            layout(root);
+            settle();
+            save(root, "first-home-layout.png");
+        }
+    }
+
     @Before public void installFixtureApps() throws Exception {
         org.robolectric.shadows.ShadowChoreographer.setPaused(true);
         org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
@@ -2431,7 +2554,7 @@ public class HomePreviewTest {
         activity.findViewById(R.id.icon_settings).getLocationInWindow(settingsLocation);
         int settingsX = settingsLocation[0];
         View dockContainer = (View) activity.findViewById(R.id.dock_band).getParent();
-        assertEquals(Math.round(414 * dp), dockContainer.getTop());
+        assertEquals(Math.round(402 * dp), dockContainer.getTop());
         call(activity,"focusDock",new Class[]{int.class},0);int first=(int)field(activity,"insightIdx");
         // Invoke one timer tick directly: advancing the whole looper also runs unrelated Home refresh callbacks.
         call(activity,"rotateTopInsight",new Class[]{});

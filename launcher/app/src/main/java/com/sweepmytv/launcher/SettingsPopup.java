@@ -173,7 +173,7 @@ final class SettingsPopup extends View {
     static final class RowStyle {
         final boolean category;
         String switchStatus;
-        boolean completed;
+        boolean completed, layoutChoice;
 
         RowStyle(boolean category) {
             this.category = category;
@@ -212,9 +212,22 @@ final class SettingsPopup extends View {
                 : value == null || value.getVisibility() == GONE ? null : value.getText().toString();
         if (!style.category) updateStatus(row, status);
         View tick = row.findViewWithTag("selection-tick");
-        String selection = tick == null ? "" : tick.getVisibility() == View.VISIBLE ? ", selected" : ", unselected";
+        String selection = style.layoutChoice ? (row.isSelected() ? ", on" : ", off")
+                : tick == null ? "" : tick.getVisibility() == View.VISIBLE ? ", selected" : ", unselected";
         CharSequence name = label.getContentDescription();
         row.setContentDescription((name == null ? label.getText() : name) + (status == null ? "" : ", " + status) + selection);
+    }
+
+    /** Exactly one layout is active. D-pad focus can move without changing that choice. */
+    static void setLayoutChoice(View row, boolean active) {
+        ((RowStyle) row.getTag()).layoutChoice = true;
+        float dp = row.getResources().getDisplayMetrics().density;
+        TextView label = row.findViewById(R.id.input_label);
+        label.setCompoundDrawablePadding(Math.round(12 * dp));
+        label.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                new Toggle(dp, active, 0xFFB7EBCB, true), null, null, null);
+        row.setSelected(active);
+        focus(row, false);
     }
 
     static void setSwitchOnly(View row, boolean checked) {
@@ -245,10 +258,34 @@ final class SettingsPopup extends View {
         row.setContentDescription(label.getText() + (status == null ? "" : ", " + status));
     }
     private static final class Toggle extends Drawable {
-        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final float dp;final boolean on;final int accent;
-        Toggle(float dp,boolean on,int accent){this.dp=dp;this.on=on;this.accent=accent;}
-        @Override public int getIntrinsicWidth(){return Math.round(29*dp);}@Override public int getIntrinsicHeight(){return Math.round(16*dp);}
-        @Override public void draw(Canvas c){Rect b=getBounds();float h=b.height(),r=h/2;p.setColor(on?accent:0xFF66748B);c.drawRoundRect(b.left,b.top,b.right,b.bottom,r,r,p);p.setColor(on?TimeOfDay.foreground(accent):0xFFF1F4FA);c.drawCircle(on?b.right-r:b.left+r,b.exactCenterY(),r-3*dp,p);}
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final float dp;
+        final boolean on, check;
+        final int accent;
+        Toggle(float dp, boolean on, int accent) { this(dp, on, accent, false); }
+        Toggle(float dp, boolean on, int accent, boolean check) {
+            this.dp = dp;
+            this.on = on;
+            this.accent = accent;
+            this.check = check;
+        }
+        @Override public int getIntrinsicWidth() { return Math.round((check ? 38 : 29) * dp); }
+        @Override public int getIntrinsicHeight() { return Math.round((check ? 22 : 16) * dp); }
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            float r = b.height() / 2f;
+            p.setColor(on ? accent : 0xFF66748B);
+            c.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, p);
+            p.setColor(on ? TimeOfDay.foreground(accent) : 0xFFF1F4FA);
+            c.drawCircle(on ? b.right - r : b.left + r, b.exactCenterY(), r - 3 * dp, p);
+            if (on && check) {
+                float x = b.left + r, y = b.exactCenterY();
+                p.setStrokeWidth(2 * dp);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(x - 4 * dp, y, x - dp, y + 3 * dp, p);
+                c.drawLine(x - dp, y + 3 * dp, x + 4 * dp, y - 3 * dp, p);
+            }
+        }
         @Override public void setAlpha(int a){p.setAlpha(a);}@Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);}@Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
 }

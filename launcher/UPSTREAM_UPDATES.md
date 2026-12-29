@@ -1253,3 +1253,156 @@ reported the installed build was newer than public .196. The newer-release
 dialog and declining install access were tested locally. No public rollout
 or on-device install via the updater was attempted. A VisionQuest Continue
 card still showed a text fallback on this TV.
+
+## Sweep .215 · 27 December 2026 · local candidate
+
+Checked CleanYourTV v3.8.0 at `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`
+against the existing lock. Checked Talkies v1.4.0 at
+`cf6fe7e5b765edd3d074698607779648667ca471` and main at
+`143be54d4c8f75502add4f43af881b58e875d4a4`. Main changes build documentation
+and the release script. No new applicable poster fixes or shared imports.
+
+The other reviewed sources retain their previous revisions.
+
+- Free My TV v2.1.0 `758da1dffdfc43bbc4fc4917284c0747545bfd95`
+- Matinee v1.6.30 `428e0192bb6869fc44eec3e0dcf4172da678e0e6`
+- Luma v2.8.1 `25d6c82810b6f6832fc7c139d7ddeb0dfe8671f0`
+- GlassLauncher v2.3 `144851f9f28fd823897aff17da8424396d54410c`
+- Twemoji v17.0.3 `b6b55fef1e8636b540a6d016a4729ca8cdf2e60b`
+- tv-vibehack pr/control-center `da480b1011f239b887902a6a2565a79372c40bcd`
+
+Sweep now selects cached portraits by local calendar day, respects profile
+choices and prepares optional portraits for visible recommendations. The
+six-hour recommendation refresh, shared source lock, Aerial Views, TV services,
+permissions and remote controls remain unchanged.
+
+Local checks passed for version code 261. All 281 Android tests passed,
+including a staged India catalogue replay (192 initial and 96 extra entries).
+All 150 Python checks passed. Release assembly and the online source gate
+passed. Release lint found 0 errors and 74 warnings. No TV access, device
+validation or publication took place.
+
+## Sweep .216 · 30 December 2026
+
+Rechecked CleanYourTV v3.8.0 `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`
+against the lock. Reviewed pause, trim and banner handling. Development
+`bd19f087e7cad689bceea9c2f1d95c7c92c11d82` changes banner sizing, theme
+storage and OEM Home routing. Sweep already fits banners. No forced GC,
+unreleased service changes, or new cleanup rules were imported.
+
+Reviewed Talkies v1.4.0 `cf6fe7e5b765edd3d074698607779648667ca471`
+for Lite effects, hidden memory handling and foreground refresh, plus main
+`1b44e57eb76ce6ebf496a09484960178f49d049b` for missing-row and input guards.
+Free My TV, Matinee, Luma, GlassLauncher, Twemoji and tv-vibehack
+pr/control-center remain at the .215 review revisions. No new upstream
+code or permissions. Sweep keeps the existing layout by default and adds
+an Apps only setting. Suspend catalogue work behind playback, limit image
+concurrency, release hidden images on low-RAM TVs and reduce service work
+during ordinary arrow input and playback position callbacks.
+
+The online CleanYourTV preflight passed. The signed .216 candidate (code
+262) passed 290 Android tests and 150 tooling tests. Release lint reported
+0 errors and 74 warnings. Updated only the living-room MiTV-MOOQ3 in place
+from .214 and verified the installed APK digest, package UID, service bindings,
+grants and disabled package list. Private TMDB storage was inaccessible.
+See PERFORMANCE.md for the device comparison. No public rollout.
+
+## Sweep .217 · 30 December 2026
+
+Reviewed the Home layout, theme, artwork and foreground work against the
+same pinned component sources as .216. CleanYourTV v3.8.0
+`2e51b2920d3c1162cdc1cbbcb760ff745a34e29a` and main
+`bd19f087e7cad689bceea9c2f1d95c7c92c11d82`, Talkies v1.4.0
+`cf6fe7e5b765edd3d074698607779648667ca471` and main
+`1b44e57eb76ce6ebf496a09484960178f49d049b` have no new changes since
+that review. Rechecked the Free My TV, Matinee, Luma, GlassLauncher, Twemoji
+and tv-vibehack pr/control-center revisions listed under .215. All match.
+Aerial Views 1.9.1 `0baa5ac8a3afcb788c0b5d477063828f3415c432` is installed.
+Main `bd191c124a78bf8df8f7f80afc5b410a2585b9e9` adds videos, with no
+change needed to the independent screensaver integration.
+
+The optional Essential layout uses the existing Sweep ranking and one
+portrait row. Both light layouts support downsampled wallpapers. No
+upstream code, permissions, remote mappings or cleanup rules added.
+
+The signed candidate (code 263) passed the online preflight, 291 Android
+tests and 150 tooling tests. Release lint reported 0 errors and 74 warnings.
+The living-room Xiaomi received an in-place update. The installed APK SHA-256
+matched `9502c7f3c83b9ab9640941b6208002938313fd786bed407b9e04ef20e30f32f0`.
+Both services were running. Package UID, grants, resolver, screensaver and
+disabled package list matched the pre-update audit. Private TMDB key state
+was inaccessible. No publication or other TV update.
+
+## Sweep .218 · 30 December 2026
+
+Reviewed Home setup, layout selection and poster spacing against the .217
+baseline. CleanYourTV v3.8.0 `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`
+and main `bd19f087e7cad689bceea9c2f1d95c7c92c11d82`, Talkies v1.4.0
+`cf6fe7e5b765edd3d074698607779648667ca471` and main
+`1b44e57eb76ce6ebf496a09484960178f49d049b` are unchanged. Rechecked
+the .215 Free My TV, Matinee, Luma, GlassLauncher, Twemoji and tv-vibehack
+pr/control-center revisions. Aerial Views 1.9.1 and its main branch match
+the .217 review. No new upstream changes apply to these components.
+
+The first launch offers Apps only, Essential and Full before Finish setup.
+Upgrades keep the current layout. Quick settings and Appearance use the same
+picker. Poster spacing is 12 dp and the top shelf and dock sit closer to the
+header. No changes to playback, screensaver integration or TV permissions.
+
+Signed .218 (264) passed the online preflight, 293 Android tests and
+150 tooling tests. Release lint completed with 0 errors and 74 warnings.
+First-launch paths were tested locally. The living-room Xiaomi retained
+Full on upgrade, then switched back to its original Essential layout via
+Quick settings. The installed APK matched SHA-256
+`574754006c26b401699e5563856d888c057c329650e190de5d64be245dbee071`.
+The UID, grants, Home resolver, disabled packages and screensaver matched
+the previous audit. Both services ran. The private TMDB key could not be
+verified. In one 16-key Essential navigation sample, Android recorded 418
+frames, 0 janky frames, 8 ms p95, 9 ms p99 and 15 high input latency events.
+This checks launcher rendering only. No other device or public rollout.
+
+## Sweep .219 · 30 December 2026
+
+Rechecked the header and feed paths against CleanYourTV v3.8.0
+`2e51b2920d3c1162cdc1cbbcb760ff745a34e29a` and main
+`bd19f087e7cad689bceea9c2f1d95c7c92c11d82`, Talkies v1.4.0
+`cf6fe7e5b765edd3d074698607779648667ca471` and main
+`1b44e57eb76ce6ebf496a09484960178f49d049b`. These match .218. Free My TV,
+Matinee, Luma, GlassLauncher, Twemoji and tv-vibehack pr/control-center
+match the .215 review. Aerial Views 1.9.1 and main are unchanged.
+No applicable upstream change or new dependency.
+
+Essential shows AQI and one stock or index at a time. It uses the existing
+Yahoo Finance chart source for equities and indices. A separate AQI cache
+keeps headline and calendar data out of the light layout, without resetting
+the Full cache or marking its feeds current. Apps only still skips widgets.
+
+Signed .219 (265) passed the online preflight, 295 Android tests and 150
+tooling tests. Release lint reported 0 errors and 74 warnings. Installed in
+place on the living-room Xiaomi with matching SHA-256
+`692415ac8af9c91b0fda611ae2fe298e525f372d94b773a09af24db061d41be5`.
+The package UID, grants, app ops, Home resolver, disabled package list and
+screensaver matched the pre-update audit. Both services ran. Private TMDB
+key presence could not be independently verified. Confirmed the NVIDIA and
+New Delhi AQI tiles on Essential. One 16-key navigation sample recorded 417
+frames, 0 janky frames, 0 high input latency events and 8 ms p95. No recent
+Sweep crash or ANR events were found. No publication or other TV update.
+
+## Sweep .220 · 30 December 2026
+
+Rechecked CleanYourTV v3.8.0 `2e51b2920d3c1162cdc1cbbcb760ff745a34e29a`
+and main `bd19f087e7cad689bceea9c2f1d95c7c92c11d82`, Talkies v1.4.0
+`cf6fe7e5b765edd3d074698607779648667ca471` and main
+`1b44e57eb76ce6ebf496a09484960178f49d049b`. The remaining .215 references
+(Free My TV, Matinee, Luma, GlassLauncher, Twemoji, tv-vibehack pr/control-center)
+and Aerial Views 1.9.1 and main match .219. The layout picker is local to
+Sweep. No new upstream code or changes to service or permissions are needed.
+
+Build 266 passed online preflight, Android unit tests, release build and lint
+(0 errors, 74 warnings) and 150 tooling tests. The signed test APK SHA-256
+`04802a9e545e0fb2520ba9210bfb4492f6f3c0a3d21753e955ad39b77e8bcc88`
+matched the in-place installation on the living-room Xiaomi. Confirmed the
+left switch and check on Essential, switched to Full with the remote and
+reopened the picker to verify Full. First run was tested locally. The UID,
+Home resolver, grants, app ops, screensaver and disabled packages were
+unchanged. Both services ran. Private TMDB key status was inaccessible.

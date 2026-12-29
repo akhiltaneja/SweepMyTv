@@ -11,16 +11,29 @@ final class ArtworkRotation {
     private static long window = Long.MIN_VALUE;
     private static final Map<String, File> choices = new LinkedHashMap<>();
 
-    static synchronized File choose(String identity, File primary, File alternate, boolean portrait, long now) {
+    private static long localDay(long millis) {
+        return Math.floorDiv(millis + java.util.TimeZone.getDefault().getOffset(millis), 86_400_000L);
+    }
+
+    // The optional file is immutable. Its arrival date survives a process restart and
+    // keeps the primary on screen for the rest of the download day.
+    static File portrait(File primary, File alternate, long now) {
+        if (alternate == null || !ArtworkAssets.portrait(alternate)) return primary;
+        if (!ArtworkAssets.portrait(primary)) return alternate;
+        long days = localDay(now) - localDay(alternate.lastModified());
+        return days > 0 && (days & 1L) != 0 ? alternate : primary;
+    }
+
+    static synchronized File landscape(String identity, File primary, File alternate, long now) {
         long next = Recommendations.window(now);
         if (window != next) { choices.clear(); window = next; }
         if (alternate == null) return primary;
-        String key = identity + ':' + portrait + ':' + primary + ':' + alternate;
+        String key = identity + ':' + primary + ':' + alternate;
         if (choices.containsKey(key)) {
             File chosen = choices.get(key);
             return chosen != null && chosen.isFile() ? chosen : primary;
         }
-        boolean usable = portrait ? ArtworkAssets.portrait(alternate) : ArtworkAssets.landscape(alternate);
+        boolean usable = ArtworkAssets.landscape(alternate);
         File chosen = usable && (primary == null || !primary.isFile()
                 || alternateFirst(identity, SALT, next)) ? alternate : primary;
         if (choices.size() >= 1024) choices.remove(choices.keySet().iterator().next());

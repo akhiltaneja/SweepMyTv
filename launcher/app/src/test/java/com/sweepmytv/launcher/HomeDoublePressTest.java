@@ -56,7 +56,7 @@ public class HomeDoublePressTest {
         controller.destroy();
     }
 
-    @Test public void freshLaunchOpensFinishSetupWithoutRequestingPermissions() throws Exception {
+    @Test public void freshLaunchOffersLayoutBeforeSetupWithoutRequestingPermissions() throws Exception {
         var app = RuntimeEnvironment.getApplication();
         var prefs = HomeOptions.prefs(app);
         prefs.edit().putBoolean("for_you", false).apply();
@@ -70,6 +70,10 @@ public class HomeDoublePressTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Field heading = HomeActivity.class.getDeclaredField("settingsHeading");
         heading.setAccessible(true);
+        assertEquals("Choose your Home layout", heading.get(activity));
+        assertFalse(prefs.getBoolean("first_setup_opened", false));
+        HomePreviewTest.call(activity, "back", new Class[]{});
+        assertTrue(prefs.getBoolean("home_essential", false));
         assertEquals("Finish setup", heading.get(activity));
         assertTrue(prefs.getBoolean("first_setup_opened", false));
         assertNull(Shadows.shadowOf(activity).getLastRequestedPermission());

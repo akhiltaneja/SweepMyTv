@@ -8,4 +8,5 @@
     <string name="finish_setup_reminder">Finish setup in Quick Settings</string>
     <string name="imdb_card_score">%1$.1f</string>
     <string name="imdb_card_score_accessibility">Rating %1$.1f out of 10</string>
+    <string name="essential_recommendations">Recommended for you</string>
 </resources>

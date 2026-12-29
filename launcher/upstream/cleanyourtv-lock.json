@@ -2,7 +2,7 @@
   "repository": "Gathin23/cleanyourtv",
   "release": "v3.8.0",
   "commit": "2e51b2920d3c1162cdc1cbbcb760ff745a34e29a",
-  "reviewed_on": "2026-12-27",
+  "reviewed_on": "2026-12-30",
   "review_scope": "Reviewed Home key handling, network lookup, service recovery and launcher handover. Sweep TV retains its own D-pad pacing and verified Home setup.",
   "components": [
     {
@@ -20,7 +20,7 @@
       "upstream_sha256": "1bcd07cf1e432af64c31b8b53751d7acbc182ae4c7764826fad06904288a893c",
       "upstream_git_blob": "6737016079ad926f08b5c5a6d65f71518674599e",
       "local_path": "app/src/main/java/com/sweepmytv/launcher/HomeActivity.java",
-      "local_sha256": "31c6da98bd1037f12bb85c5924364cb05c185db3154b63964a3b750864d29917",
+      "local_sha256": "9e8112819ae2cfe7869b9fa611b6b6588d7c95a9bbf82d770347e5f4f3977fc9",
       "disposition": "Application-context network lookup retained. Sweep TV drops its detached bitmap cache under memory pressure and converts wallpaper to sRGB on decode."
     },
     {

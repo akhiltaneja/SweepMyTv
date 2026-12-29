@@ -184,7 +184,9 @@ public class SleepService extends AccessibilityService {
         }
         int id = RemoteKeys.id(event);
         KeyListener l = learning;
-        String action = l == null && id != 0 && watchButtons(this) ? RemoteKeys.action(this, id) : null;
+        // Navigation and transport-independent system keys cannot have shortcuts.
+        // Avoid loading the shortcut map on each key repeat in a video app.
+        String action = l == null && RemoteKeys.learnable(id) && watchButtons(this) ? RemoteKeys.action(this, id) : null;
         if (RemoteKeys.HOME.equals(action)) {
             if (consumeDrawerGesture(event)) return true;
         } else if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
@@ -501,9 +503,11 @@ public class SleepService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        boolean windowChanged = event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        if (!windowChanged && pendingSearch == null) return;
         CharSequence pkg = event.getPackageName();
-        CharSequence activity = event.getClassName();
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != null) {
+        if (windowChanged && pkg != null) {
+            CharSequence activity = event.getClassName();
             if (ASSISTANT.contentEquals(pkg)) {
                 assistantAt = SystemClock.elapsedRealtime();
             } else if (activity != null && ((stockPackages.contains(pkg.toString())
@@ -517,6 +521,7 @@ public class SleepService extends AccessibilityService {
         String text = pendingSearch;
         if (text == null) return;
         if (SystemClock.uptimeMillis() > pendingUntil) { pendingSearch = null; return; }
+        if (pkg != null && !Cricket.HOTSTAR.contentEquals(pkg)) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || !Cricket.HOTSTAR.contentEquals(root.getPackageName())) return;
         List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(SEARCH_BAR);

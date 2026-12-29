@@ -167,9 +167,9 @@ public class PicksRowTest {
     }
 
     @Test public void oneScreenMinimumTracksThePosterWidthAndViewport() {
-        assertEquals(6, PicksRow.minimumTitlesToFill(960, 140));
-        assertEquals(4, PicksRow.minimumTitlesToFill(640, 140));
-        assertEquals(8, PicksRow.minimumTitlesToFill(1280, 140));
+        assertEquals(7, PicksRow.minimumTitlesToFill(960, 140));
+        assertEquals(5, PicksRow.minimumTitlesToFill(640, 140));
+        assertEquals(9, PicksRow.minimumTitlesToFill(1280, 140));
     }
 
     private static void assertFilled(PicksRow row,float dp) {

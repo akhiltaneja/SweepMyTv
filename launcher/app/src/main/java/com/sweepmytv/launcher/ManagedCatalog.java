@@ -323,8 +323,8 @@ final class ManagedCatalog {
                 pick.alternatePoster = pick.alternatePosterPath == null ? null : imageFile(alternates, pick.alternatePosterPath);
                 pick.alternateImage = pick.alternateBackdropPath == null ? null : imageFile(alternates, pick.alternateBackdropPath);
                 long now = System.currentTimeMillis();
-                pick.poster = ArtworkRotation.choose(pick.catalogIdentity(), pick.poster, pick.alternatePoster, true, now);
-                pick.image = ArtworkRotation.choose(pick.catalogIdentity(), pick.image, pick.alternateImage, false, now);
+                pick.poster = ArtworkRotation.portrait(pick.poster, pick.alternatePoster, now);
+                pick.image = ArtworkRotation.landscape(pick.catalogIdentity(), pick.image, pick.alternateImage, now);
             }
 
             String link = item.optString("link");
@@ -353,9 +353,11 @@ final class ManagedCatalog {
         return new File(cache, ArtworkAssets.hash(url) + ".jpg");
     }
 
-    private static String alternate(String url, String primary) {
-        if (!"image.tmdb.org".equals(httpsHost(url)) || url.equals(primary)
-                || !Uri.parse(url).getPath().matches("/t/p/(w[0-9]{2,4}|original)/[A-Za-z0-9_.-]+\\.(jpg|jpeg|png|webp)")) return null;
+    private static final java.util.regex.Pattern TMDB_ART = java.util.regex.Pattern.compile(
+            "https://image[.]tmdb[.]org/t/p/(w[0-9]{2,4}|original)/[A-Za-z0-9_.-]+[.](jpg|jpeg|png|webp)");
+
+    static String alternate(String url, String primary) {
+        if (url == null || !TMDB_ART.matcher(url).matches() || url.equals(primary)) return null;
         if (primary != null && Uri.parse(url).getLastPathSegment().equals(Uri.parse(primary).getLastPathSegment())) return null;
         return url;
     }

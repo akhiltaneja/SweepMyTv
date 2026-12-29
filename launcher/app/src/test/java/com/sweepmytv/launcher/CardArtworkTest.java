@@ -47,6 +47,66 @@ public class CardArtworkTest {
         worker(images).submit(()->{}).get(10,TimeUnit.SECONDS);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
+    @Test public void hiddenReelIsCheckedOnceAndRevealsPostersAgain() throws Exception {
+        var controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        Activity activity = controller.get();
+        int[] reads = new int[2];
+        PicksRow row = new PicksRow(activity, null) {
+            @Override public boolean isShown() { reads[0]++; return super.isShown(); }
+        };
+        activity.setContentView(row);
+        row.setLooping(false);
+        java.util.List<android.view.View> cards = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) cards.add(new ImageView(activity) {
+            @Override public boolean isShown() { reads[1]++; return super.isShown(); }
+        });
+        row.setItems(cards, 0);
+        row.measure(android.view.View.MeasureSpec.makeMeasureSpec(1920, 1073741824), 0);
+        row.layout(0, 0, 1920, row.getMeasuredHeight());
+        ImageView first = (ImageView) cards.get(0);
+        File red = image(Color.RED);
+        try (CardArtwork images = new CardArtwork()) {
+            for (android.view.View card : cards) images.bind((ImageView) card, red, 200, 300, true, true);
+            images.refreshVisible();
+            flush(images);
+            assertNotNull(first.getDrawable());
+            row.setVisibility(android.view.View.INVISIBLE);
+            images.refreshVisible();
+            assertNull(first.getDrawable());
+            reads[0] = reads[1] = 0;
+            images.refreshVisible();
+            assertEquals(1, reads[0]);
+            assertEquals(0, reads[1]);
+            row.setVisibility(android.view.View.VISIBLE);
+            images.refreshVisible();
+            flush(images);
+            assertNotNull(first.getDrawable());
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    @Test public void contentAddressedBindingsAvoidDiskStatsWhileMutableSourcesStillInvalidate() throws Exception {
+        ImageView view = new ImageView(RuntimeEnvironment.getApplication());
+        String digest = ArtworkAssets.hash("example");
+        class CountedSource extends File {
+            int reads;
+            CountedSource(String name) { super(name); }
+            @Override public long length() { return ++reads; }
+            @Override public long lastModified() { return ++reads; }
+        }
+        try (CardArtwork images = new CardArtwork()) {
+            for (String path : new String[]{"recent/regional-portraits/" + digest + ".jpg", "cache/asset_" + digest + ".img"}) {
+                CountedSource immutable = new CountedSource(path);
+                images.bind(view, immutable, 200, 300, true, true);
+                assertEquals(0, immutable.reads);
+            }
+            CountedSource urlBased = new CountedSource("cache/" + digest + ".jpg");
+            images.bind(view, urlBased, 200, 300, true, true);
+            Object key = view.getTag(R.id.img_state);
+            images.bind(view, urlBased, 200, 300, true, true);
+            assertNotEquals(key, view.getTag(R.id.img_state));
+        }
+    }
+
     @Test public void adjacentReelCardsAreReadyBeforeEntryAndWarmRebindSkipsText() throws Exception {
         var controller = Robolectric.buildActivity(Activity.class).setup().visible();
         Activity activity = controller.get();
@@ -84,6 +144,81 @@ public class CardArtworkTest {
             images.refreshVisible();
             assertNull(next.getDrawable());
         } finally { controller.pause().stop().destroy(); }
+    }
+
+    private Trending.Pick candidate(File primary, String name) throws Exception {
+        Trending.Pick pick = new Trending.Pick();
+        pick.sweep = true;
+        pick.catalogPoster = pick.poster = primary;
+        pick.posterPath = "https://image.tmdb.org/t/p/w500/first.jpg";
+        pick.alternatePosterPath = "https://image.tmdb.org/t/p/w500/" + name + ".jpg";
+        pick.alternatePoster = new File(directory(), ArtworkAssets.hash(pick.alternatePosterPath) + ".jpg");
+        return pick;
+    }
+
+    @Test public void optionalDownloadNeedsVisibleLoadedCardAndDoesNotReplaceCurrentImage() throws Exception {
+        var controller = Robolectric.buildActivity(Activity.class).setup().visible();
+        Activity activity = controller.get();
+        ImageView view = new ImageView(activity);
+        activity.setContentView(view);
+        view.layout(0, 0, 200, 300);
+        Trending.Pick pick = candidate(image(Color.RED), "second");
+        File blue = image(Color.BLUE);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var looper = Shadows.shadowOf(Looper.getMainLooper());
+        try (CardArtwork images = new CardArtwork((url, file, limit) -> {
+            calls.incrementAndGet();
+            java.nio.file.Files.copy(blue.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        })) {
+            var field = CardArtwork.class.getDeclaredField("optional");
+            field.setAccessible(true);
+            ExecutorService optional = (ExecutorService) field.get(images);
+            images.bind(view, pick.poster, 200, 300, true, true, false, null, null, pick);
+            images.refreshVisible();
+            flush(images);
+            images.refreshVisible();
+            looper.idleFor(300, TimeUnit.MILLISECONDS);
+            view.setVisibility(android.view.View.INVISIBLE);
+            images.refreshVisible();
+            looper.idleFor(1, TimeUnit.SECONDS);
+            optional.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertEquals(0, calls.get());
+            view.setVisibility(android.view.View.VISIBLE);
+            images.refreshVisible();
+            flush(images);
+            images.refreshVisible();
+            looper.idleFor(1, TimeUnit.SECONDS);
+            optional.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertEquals(1, calls.get());
+            assertTrue(pick.alternatePoster.isFile());
+            assertEquals(Color.RED, ((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(10, 10));
+            assertEquals(pick.poster, new TitlePreferences(activity).poster(pick));
+            assertFalse(AlternatePosters.warm(activity, pick, (url, file, limit) -> fail("cached")));
+        } finally { controller.pause().stop().destroy(); }
+    }
+
+    @Test public void duplicateInvalidAndFailedAlternatesLeavePrimaryIntactAndBackOff() throws Exception {
+        var context = RuntimeEnvironment.getApplication();
+        File primary = image(Color.RED);
+        String before = ArtworkAssets.fileHash(primary);
+        assertFalse(AlternatePosters.distinct(primary, image(Color.rgb(254, 2, 0))));
+        assertTrue(AlternatePosters.distinct(primary, image(Color.BLUE)));
+        for (String type : java.util.List.of("duplicate", "corrupt", "offline")) {
+            Trending.Pick pick = candidate(primary, type);
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            ImdbPosters.Download bad = (url, file, limit) -> {
+                calls.incrementAndGet();
+                if (type.equals("offline")) throw new java.io.IOException("offline");
+                if (type.equals("duplicate"))
+                    java.nio.file.Files.copy(primary.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            };
+            assertFalse(AlternatePosters.warm(context, pick, bad));
+            assertFalse(AlternatePosters.warm(context, pick, bad));
+            assertEquals(1, calls.get());
+            assertFalse(pick.alternatePoster.exists());
+            assertEquals(0, pick.alternatePoster.getParentFile().list().length);
+            assertEquals(before, ArtworkAssets.fileHash(primary));
+        }
     }
 
     @Test public void sameTitleKeepsPreviewWhileRecycledCardClearsImmediately() throws Exception {

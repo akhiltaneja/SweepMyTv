@@ -16,10 +16,21 @@ final class ChannelSnapshot {
     private static void add(StringBuilder out,Object value){String s=String.valueOf(value);out.append(s.length()).append(':').append(s);}
     private static void art(StringBuilder out,File file){add(out,file);if(file!=null){add(out,file.lastModified());add(out,file.length());}}
     static String signature(Channels.Channel row) {
+        return signature(row, System.currentTimeMillis());
+    }
+    static String signature(Channels.Channel row, long now) {
         StringBuilder out=new StringBuilder();add(out,row.key);add(out,row.title);add(out,row.pkg);
         for(Trending.Pick p:row.items) {
             add(out,p.id);add(out,p.kind);add(out,p.pkg);add(out,p.title);add(out,p.meta);add(out,p.service);
-            add(out,p.progress);add(out,p.savedResume);add(out,p.intentUri);add(out,p.overview);add(out,p.year);add(out,p.rating);add(out,p.ratingSource);art(out,p.image);art(out,p.poster);
+            add(out,p.progress);add(out,p.savedResume);add(out,p.intentUri);add(out,p.overview);add(out,p.year);add(out,p.rating);add(out,p.ratingSource);art(out,p.image);
+            // Reused rows can outlive the feed refresh, including while offline.
+            File poster = p.poster;
+            if (p.sweep && p.alternatePoster != null) {
+                File daily = ArtworkRotation.portrait(p.catalogPoster, p.alternatePoster, now);
+                if (ArtworkAssets.portrait(daily)) poster = daily;
+                add(out,p.alternatePosterPath);
+            }
+            art(out,poster);
             if (p.extra instanceof RottenTomatoesPicks.Entry review) add(out, review.reviewUrl);
             if(p.extra instanceof HomeInsights.Card){HomeInsights.Card c=(HomeInsights.Card)p.extra;add(out,c.kind);add(out,c.kicker);add(out,c.metric);add(out,c.body);add(out,c.foot);add(out,c.detail);add(out,c.target);add(out,c.color);for(HomeInsights.Story story:c.stories){add(out,story.title);add(out,story.url);add(out,story.source);add(out,story.published);}}
             if(p.extra instanceof FormulaOne.Card){

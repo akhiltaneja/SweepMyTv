@@ -29,6 +29,20 @@ final class CardArtwork implements AutoCloseable {
             queue, task -> new Thread(task, "card-artwork"));
     private final ThreadPoolExecutor chartDownloads = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
             new LinkedBlockingDeque<>(), task -> new Thread(task, "imdb-poster"));
+    private final ThreadPoolExecutor optional = new ThreadPoolExecutor(1, 1, 15L, TimeUnit.SECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(16), task -> new Thread(task, "alternate-posters"),
+            new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final ImdbPosters.Download fetchAlternate;
+
+    CardArtwork() {
+        this(Trending::downloadChartPoster);
+    }
+
+    CardArtwork(ImdbPosters.Download fetchAlternate) {
+        this.fetchAlternate = fetchAlternate;
+        optional.allowCoreThreadTimeOut(true);
+    }
+
     // Cache writes can block on JPEG encoding, fsync and pruning. A busy TV can skip a copy.
     private final ThreadPoolExecutor writer = new ThreadPoolExecutor(1, 1, 10L, TimeUnit.SECONDS,
             new java.util.concurrent.ArrayBlockingQueue<>(1), task -> new Thread(task, "poster-cache"),
@@ -37,6 +51,8 @@ final class CardArtwork implements AutoCloseable {
     private final Map<ImageView, Request> requests = new java.util.LinkedHashMap<>();
     private final Map<View, ViewTreeObserver.OnPreDrawListener> roots = new IdentityHashMap<>();
     private final Rect visibleBounds = new Rect();
+    private final Map<PicksRow, Rect> reelBounds = new IdentityHashMap<>();
+    private final ArrayList<Rect> boundsPool = new ArrayList<>();
     private final ArrayList<Task> upcoming = new ArrayList<>();
     private File directory;
     private final long startedAt = android.os.SystemClock.elapsedRealtime();
@@ -74,12 +90,21 @@ final class CardArtwork implements AutoCloseable {
 
     void bind(ImageView view, File file, int width, int height, boolean crop, boolean alpha, boolean urgent,
               String chartUrl, View placeholder, Trending.Pick owner) {
-        String key = (file == null ? "" : file.getAbsolutePath() + ':' + file.lastModified() + ':' + file.length())
+        // The chart upgrade URL refers to the primary design only.
+        if (owner != null && file != null && file.equals(owner.alternatePoster)) chartUrl = null;
+        String key = sourceKey(file)
                 + '@' + width + 'x' + height + ':' + crop + ':' + alpha;
         if (chartUrl != null) key += ":" + chartUrl;
         Request previous = requests.get(view);
         if (previous != null && key.equals(previous.key)) {
+            if (previous.owner != owner) cancelOptional(previous);
             previous.owner = owner;
+            // A missing content-addressed poster may have been restored under
+            // its original name. Retry on an explicit bind, never every frame.
+            if (file != null && previous.loaded && view.getDrawable() == null) {
+                previous.loaded = false;
+                view.postInvalidateOnAnimation();
+            }
             return;
         }
         // A higher resolution or alternate for the same pick may replace the preview
@@ -98,10 +123,22 @@ final class CardArtwork implements AutoCloseable {
         requests.put(view, request);
         view.addOnAttachStateChangeListener(request);
         if (view.isAttachedToWindow()) {
+            request.findReel();
             observe(view.getRootView());
             // The next pre-draw handles all bindings together, including many cards refreshed in one row update.
             view.postInvalidateOnAnimation();
         }
+    }
+
+    // These two stores name images by the digest of their actual bytes. Other
+    // filenames may hash a URL or a title, so they still need change detection.
+    private static final java.util.regex.Pattern BY_CONTENT = java.util.regex.Pattern.compile(
+            "/(?:regional-portraits/[a-f0-9]{64}\\.jpg|asset_[a-f0-9]{64}\\.img)$");
+
+    private static String sourceKey(File file) {
+        if (file == null) return "";
+        String path = file.getAbsolutePath();
+        return BY_CONTENT.matcher(path).find() ? path : path + ':' + file.lastModified() + ':' + file.length();
     }
 
     private void observe(View root) {
@@ -111,19 +148,35 @@ final class CardArtwork implements AutoCloseable {
         roots.put(root, listener);
     }
 
+    // A page slide can hide dozens of posters at once. Resolve their common
+    // ancestor and clip once per reel per pass, even on animated frames.
+    private Rect bounds(PicksRow reel) {
+        Rect clip = reelBounds.get(reel);
+        if (clip != null) return clip;
+        int index = reelBounds.size();
+        if (index == boundsPool.size()) boundsPool.add(new Rect());
+        clip = boundsPool.get(index);
+        if (!reel.isShown() || !reel.getLocalVisibleRect(clip)) clip.setEmpty();
+        reelBounds.put(reel, clip);
+        return clip;
+    }
+
     /** Called on layout/scroll frames; no file reads or decoding happen on this thread. */
     void refreshVisible() {
         if (closed || suspended) return;
         for (Request request : requests.values()) {
             ImageView view = request.view;
-            boolean shown = view.isAttachedToWindow() && view.getWindowVisibility() == View.VISIBLE
+            Rect clip = request.reel == null ? null : bounds(request.reel);
+            boolean shown = (clip == null || !clip.isEmpty())
+                    && view.isAttachedToWindow() && view.getWindowVisibility() == View.VISIBLE
                     && view.isShown() && view.getAlpha() > .01f;
             boolean visible = shown && view.getGlobalVisibleRect(visibleBounds);
             // Only the guard cards of an on-screen reel may decode ahead. Keep network
             // upgrades strictly visible, and promote a guard immediately on entry.
-            boolean needed = visible || (shown && lookahead > 0 && request.nearReel());
+            boolean needed = visible || (shown && lookahead > 0 && request.nearReel(clip));
             if (visible && !request.visible && request.task != null && queue.remove(request.task))
                 queue.offerFirst(request.task);
+            if (!visible && request.visible) cancelOptional(request);
             request.visible = visible;
             request.needed = needed;
             if (visible && request.chartUrl != null && request.upgrade == null && android.os.SystemClock.elapsedRealtime() >= request.upgradeAfter) {
@@ -139,6 +192,25 @@ final class CardArtwork implements AutoCloseable {
                     });
                 };
                 chartDownloads.execute(request.upgrade);
+            }
+            if (visible && request.loaded && request.view.getDrawable() != null && request.warm == null
+                    && AlternatePosters.candidate(request.owner)) {
+                // Ignore quick passes and the reel's off-screen lookahead. Never rebind on completion.
+                Trending.Pick pick = request.owner;
+                android.content.Context context = view.getContext().getApplicationContext();
+                request.warm = () -> {
+                    if (closed || suspended || !request.visible || requests.get(view) != request
+                            || request.owner != pick) return;
+                    request.download = () -> {
+                        if (AlternatePosters.warm(context, pick, fetchAlternate)) {
+                            File dir = pick.alternatePoster.getParentFile();
+                            ArtworkRotation.prune(dir);
+                            CatalogStorage.trimAlternates(context, dir);
+                        }
+                    };
+                    optional.execute(request.download);
+                };
+                main.postDelayed(request.warm, 650);
             }
             if (!needed) {
                 cancel(request);
@@ -156,6 +228,7 @@ final class CardArtwork implements AutoCloseable {
                 }
             }
         }
+        reelBounds.clear();
         for (Task task : upcoming) worker.execute(task);
         upcoming.clear();
     }
@@ -167,21 +240,29 @@ final class CardArtwork implements AutoCloseable {
         final int width, height;
         final boolean crop, alpha, urgent;
         boolean visible, needed, loaded;
+        Runnable warm, download;
         Trending.Pick owner;
 
-        boolean nearReel() {
-            if (placeholder == null) return false;
-            View card = view;
+        PicksRow reel;
+        View card;
+
+        void findReel() {
+            reel = null;
+            card = view;
             while (card.getParent() instanceof View parent) {
                 if (parent instanceof PicksRow row) {
-                    if (lookahead == 1 && row != focusedReel) return false;
-                    if (!row.getLocalVisibleRect(visibleBounds)) return false;
-                    int margin = lookahead * (card.getWidth() + Math.round(PicksRow.GAP * view.getResources().getDisplayMetrics().density));
-                    return card.getRight() > visibleBounds.left - margin && card.getLeft() < visibleBounds.right + margin;
+                    reel = row;
+                    return;
                 }
                 card = parent;
             }
-            return false;
+            card = null;
+        }
+
+        boolean nearReel(Rect clip) {
+            if (placeholder == null || clip == null || (lookahead == 1 && reel != focusedReel)) return false;
+            int margin = lookahead * (card.getWidth() + Math.round(PicksRow.GAP * view.getResources().getDisplayMetrics().density));
+            return card.getRight() > clip.left - margin && card.getLeft() < clip.right + margin;
         }
         final String chartUrl;
         final View placeholder;
@@ -201,10 +282,13 @@ final class CardArtwork implements AutoCloseable {
             if (placeholder != null) placeholder.setVisibility(bitmap == null ? View.VISIBLE : View.INVISIBLE);
         }
         @Override public void onViewAttachedToWindow(View view) {
+            findReel();
             observe(view.getRootView());
             view.postInvalidateOnAnimation();
         }
         @Override public void onViewDetachedFromWindow(View view) {
+            reel = null;
+            card = null;
             needed=visible=false;
             cancel(this);
             show(null);
@@ -252,7 +336,14 @@ final class CardArtwork implements AutoCloseable {
         }
     }
 
+    private void cancelOptional(Request request) {
+        if (request.warm != null) main.removeCallbacks(request.warm);
+        if (request.download != null) optional.remove(request.download);
+        request.warm = request.download = null;
+    }
+
     private void cancel(Request request) {
+        cancelOptional(request);
         if (request.upgrade != null && chartDownloads.remove(request.upgrade)) request.upgrade=null;
         if (request.task != null) {
             request.task.cancelled=true;
@@ -434,6 +525,6 @@ final class CardArtwork implements AutoCloseable {
             ViewTreeObserver observer=entry.getKey().getViewTreeObserver();
             if (observer.isAlive()) observer.removeOnPreDrawListener(entry.getValue());
         }
-        roots.clear(); chartDownloads.shutdownNow(); writer.shutdownNow(); worker.shutdownNow(); cache.evictAll();
+        roots.clear(); optional.shutdownNow(); chartDownloads.shutdownNow(); writer.shutdownNow(); worker.shutdownNow(); cache.evictAll();
     }
 }

@@ -1,5 +1,17 @@
 # At a glance: air, news and local holidays
 
+## Current Home layouts (.219)
+
+Essential shows air quality and one stock or index at a time. Choose them
+under Home Page Widgets → Header widgets. It follows the same AQI and
+market selections as Full. Disabling a stock or AQI in either layout also
+disables it in the other. Essential leaves news, holidays, device meters,
+crypto and metals out of the header and skips their requests. It reads
+regular market prices from Yahoo Finance with symbol, type, currency and
+timestamp checks. Prices may be delayed. Apps only shows neither tile.
+
+## Original design
+
 Build 58 / 1.3.0-sweep.12 adds one compact row below the dock and before F1.
 It follows the supplied reference with a small air card, wider news card and
 festival/holiday countdown. The existing launcher, avatars, film-language

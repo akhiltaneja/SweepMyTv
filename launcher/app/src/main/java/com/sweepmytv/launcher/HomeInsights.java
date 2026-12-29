@@ -117,6 +117,9 @@ final class HomeInsights {
         static State empty(){return new State();}
         State forLocation(String key){if(key.equals(locationKey))return this;State out=new State();out.locationKey=key;out.stories=new ArrayList<>(stories);out.sources.putAll(sources);return out;}
         Channels.Channel row(Context ctx,long now){
+            return row(ctx, now, false);
+        }
+        Channels.Channel row(Context ctx, long now, boolean airOnly) {
             Channels.Channel row=new Channels.Channel();row.key=KEY;row.title=row.name="At a glance";
             android.content.SharedPreferences p=HomeOptions.prefs(ctx);
             if(p.getBoolean("insight_air",true)){
@@ -138,14 +141,14 @@ final class HomeInsights {
                 }
                 add(row,c);
             }
-            if(p.getBoolean("insight_news",true)){
+            if(!airOnly && p.getBoolean("insight_news",true)){
                 Card c=new Card();c.kind="news";c.kicker="US · AI / TECH / MARKETS";c.title="AI, tech & markets";
                 for(Story s:stories)if(freshStory(s,now)&&eligibleStory(s)&&sourceEnabled(ctx,s.source))c.stories.add(s);
                 Story lead=c.stories.isEmpty()?null:c.stories.get((int)Math.floorMod(now/120_000L,(long)c.stories.size()));
                 c.metric=lead==null?"No fresh headlines":lead.title;c.body=lead==null?"Connect to refresh publisher feeds":lead.source+" · "+lead.topic;c.foot=lead==null?"Publisher headlines · OK to browse":time(lead.published)+" · OK to browse";
                 StringBuilder info=new StringBuilder();for(Map.Entry<String,String> e:sources.entrySet())info.append(e.getKey()).append(": ").append(e.getValue()).append('\n');c.detail=info.toString();add(row,c);
             }
-            if(p.getBoolean("insight_festivals",true)){
+            if(!airOnly && p.getBoolean("insight_festivals",true)){
                 Card c=new Card();c.kind="festival";c.kicker="NEXT HOLIDAY / FESTIVAL";c.title="Upcoming celebrations";c.metric="No calendar yet";c.body=place==null?"Choose a weather location":"Calendar unavailable";c.url=calendarUrl;c.foot=place==null?"Based on your location":place.city+" · Office Holidays";
                 StringBuilder info=new StringBuilder();ZoneId zone=place==null?ZoneId.systemDefault():place.timeZone();LocalDate today=Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
                 for(Holiday h:holidays){LocalDate date;try{date=LocalDate.parse(h.date);}catch(Exception e){continue;}if(date.isBefore(today))continue;
@@ -173,22 +176,36 @@ final class HomeInsights {
     private final Context ctx;private final Weather weather;private final android.content.SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor(),net=Executors.newFixedThreadPool(4);
     private final Handler main=new Handler(Looper.getMainLooper());private boolean running;private volatile boolean closed;
-    HomeInsights(Context c,Weather weather){ctx=c.getApplicationContext();this.weather=weather;prefs=c.getSharedPreferences("home_insights",0);}
+    private final boolean airOnly;
+    HomeInsights(Context c, Weather weather, boolean airOnly) {
+        ctx = c.getApplicationContext();
+        this.weather = weather;
+        this.airOnly = airOnly;
+        // Keep the small AQI snapshot and retry clock independent of Full's publisher feeds.
+        prefs = c.getSharedPreferences(airOnly ? "home_air" : "home_insights", 0);
+    }
+    EnumSet<Widget> requestedWidgets() {
+        EnumSet<Widget> requested = EnumSet.noneOf(Widget.class);
+        if (Widget.AIR.enabled(ctx)) requested.add(Widget.AIR);
+        if (!airOnly && Widget.CALENDAR.enabled(ctx)) requested.add(Widget.CALENDAR);
+        if (!airOnly && Widget.NEWS.enabled(ctx)) requested.add(Widget.NEWS);
+        return requested;
+    }
     State cached(){try{State s=State.parse(new JSONObject(prefs.getString("snapshot","{}")));if(!weather.widgetLocationKey().equals(s.locationKey)){s.place=null;s.air=null;s.holidays.clear();s.calendarUrl="";}return s;}catch(Exception e){return State.empty();}}
     static boolean sourceEnabled(Context ctx,String source){String key=source.startsWith("WSJ")?"wsj":source.startsWith("CNBC")?"cnbc":source.equals("CNN")?"cnn":"techcrunch";return HomeOptions.prefs(ctx).getBoolean("insight_source_"+key,true);}
     void refresh(Listener listener){
-        if (running || closed || !groupShown(ctx)) return;
-        SharedPreferences options = HomeOptions.prefs(ctx);
-        if (Arrays.stream(Widget.values()).noneMatch(widget -> options.getBoolean(widget.key, true))) return;
+        if (running || closed) return;
+        EnumSet<Widget> requested = requestedWidgets();
+        if (requested.isEmpty()) return;
         long now=System.currentTimeMillis();String key=weather.widgetLocationKey();
         long interval=prefs.getBoolean("retry_air",false)?3*60_000L:15*60_000L;
         long elapsed=now-prefs.getLong("attempt",0);
         if(key.equals(prefs.getString("attempt_location",""))&&prefs.getInt("aqi_source_version",0)==AQI_SOURCE_VERSION&&elapsed>=0&&elapsed<interval)return;
         running=true;prefs.edit().putLong("attempt",now).putInt("aqi_source_version",AQI_SOURCE_VERSION).putString("attempt_location",key).apply();
         worker.execute(()->{State state=cached();state.locationKey=key;long started=System.currentTimeMillis();List<Future<?>> jobs=new ArrayList<>();
-            try{Place place=(HomeOptions.prefs(ctx).getBoolean("insight_air",true)||HomeOptions.prefs(ctx).getBoolean("insight_festivals",true))?weather.widgetPlace():null;if(place!=null&&(state.place==null||!state.place.key().equals(place.key()))){state.air=null;state.holidays.clear();}state.place=place;}catch(Exception e){state.airError="Location unavailable; choose a city in settings";}
+            try{Place place=(requested.contains(Widget.AIR)||requested.contains(Widget.CALENDAR))?weather.widgetPlace():null;if(place!=null&&(state.place==null||!state.place.key().equals(place.key()))){state.air=null;state.holidays.clear();}state.place=place;}catch(Exception e){state.airError="Location unavailable; choose a city in settings";}
             Place place=state.place;
-            if(place!=null&&HomeOptions.prefs(ctx).getBoolean("insight_air",true))jobs.add(net.submit(()->{
+            if(place!=null&&requested.contains(Widget.AIR))jobs.add(net.submit(()->{
                 boolean delhi = usesDelhiAqi(place);
                 try {
                     if (delhi) {
@@ -203,18 +220,18 @@ final class HomeInsights {
                     state.airError=delhi?"Delhi government readings temporarily unavailable":"Estimate service unavailable";
                 }
             }));
-            if(place!=null&&HomeOptions.prefs(ctx).getBoolean("insight_festivals",true)&&(state.holidays.isEmpty()||started-prefs.getLong("holidays_at",0)>48*HOUR))jobs.add(net.submit(()->{try{
+            if(place!=null&&requested.contains(Widget.CALENDAR)&&(state.holidays.isEmpty()||started-prefs.getLong("holidays_at",0)>48*HOUR))jobs.add(net.submit(()->{try{
                 String country=countrySlug(place.country),region=slug(place.region);String url="https://www.officeholidays.com/ics/"+country;String ics;
                 if(!region.isEmpty()&&Arrays.asList("IN","US","CA","AU").contains(place.country)){try{ics=get(url+"/"+region,1000000);url+="/"+region;}catch(Exception ignored){ics=get(url,1000000);}}else ics=get(url,1000000);
                 List<Holiday> holidays=parseHolidays(ics,Instant.ofEpochMilli(started).atZone(place.timeZone()).toLocalDate(),place.region);if(holidays.isEmpty())throw new IOException();state.holidays=holidays;state.calendarUrl=url;state.holidayError="";prefs.edit().putLong("holidays_at",started).apply();
             }catch(Exception e){state.holidayError="Regional calendar could not be refreshed";}}));
             Map<String,List<Story>> feeds=new ConcurrentHashMap<>();Map<String,String> statuses=new ConcurrentHashMap<>();
-            if(HomeOptions.prefs(ctx).getBoolean("insight_news",true))for(String[] feed:FEEDS)if(sourceEnabled(ctx,feed[0]))jobs.add(net.submit(()->{try{
+            if(requested.contains(Widget.NEWS))for(String[] feed:FEEDS)if(sourceEnabled(ctx,feed[0]))jobs.add(net.submit(()->{try{
                 List<Story> articles=parseFeed(get(feed[1],1000000),feed[0],feed[2],feed[3],started);if(articles.isEmpty())throw new IOException();feeds.put(feed[0],articles);statuses.put(feed[0],"Updated "+time(started));
             }catch(Exception e){List<Story> saved=new ArrayList<>();for(Story s:state.stories)if(s.source.equals(feed[0])&&freshStory(s,started))saved.add(s);feeds.put(feed[0],saved);statuses.put(feed[0],saved.isEmpty()?"Unavailable":"Unavailable · showing dated cached headlines");}}));
             for(Future<?> job:jobs)try{job.get();}catch(Exception ignored){}
             if(!feeds.isEmpty()){List<Story> merged=new ArrayList<>();for(String[] f:FEEDS)merged.addAll(feeds.getOrDefault(f[0],Collections.emptyList()));state.stories=mergeStories(merged,started);state.sources.clear();for(String[] f:FEEDS)if(statuses.containsKey(f[0]))state.sources.put(f[0],statuses.get(f[0]));}
-            boolean retryAir=HomeOptions.prefs(ctx).getBoolean("insight_air",true)&&!state.airError.isEmpty();
+            boolean retryAir=requested.contains(Widget.AIR)&&!state.airError.isEmpty();
             try{prefs.edit().putBoolean("retry_air",retryAir).putString("snapshot",state.json().toString()).apply();}catch(Exception ignored){}
             main.post(()->{running=false;if(!closed&&key.equals(weather.widgetLocationKey()))listener.ready(state);});
         });
