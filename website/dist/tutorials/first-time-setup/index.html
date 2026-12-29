@@ -12,10 +12,10 @@
           <meta property="og:url" content="https://sweepmytv.com/tutorials/first-time-setup/">
           <meta property="og:type" content="website">
           <meta property="og:site_name" content="SweepMyTV">
-          <meta property="og:image" content="https://sweepmytv.com/assets/home-current.webp">
-          <meta property="og:image:alt" content="SweepMyTV home screen with the Continue Watching row and app dock">
+          <meta property="og:image" content="https://sweepmytv.com/assets/full/full.jpg">
+          <meta property="og:image:alt" content="Sweep TV in Full with Trending and the app dock">
           <meta name="twitter:card" content="summary_large_image">
-          <link rel="stylesheet" href="../../styles.css">
+          <link rel="stylesheet" href="../../styles.css?b=220">
           <link rel="icon" href="../../assets/sweep.svg" type="image/svg+xml">
         </head>
         <body>
@@ -24,8 +24,8 @@
             <a class="brand" href="../../" aria-label="SweepMyTV home"><img src="../../assets/sweep.svg" width="32" height="32" alt=""><span>Sweep<span class="brand-tv">MyTV</span></span></a>
             <nav aria-label="Main navigation">
               <a href="../../#setup">Install</a>
-              <a href="../../#recommendations">Features</a>
-              <a href="../../#sports">Sports</a>
+              <a href="../../recommendation-engine/">Engine</a>
+              <a href="../../#layouts">Layouts</a>
               <a href="../../tutorials/">Tutorials</a>
               <a href="../../tvs/">Tested TVs</a>
             </nav>
@@ -43,16 +43,17 @@
   <p class="article-requirements">Already installed SweepMyTV? Start below. If you still need the app, <a href="../">choose an installation guide</a>. Menu names vary by TV and SweepMyTV version.</p>
 
   <section class="tutorial-section" id="first-launch">
-    <h2>1. Open Sweep TV</h2>
+    <h2>1. Choose your Home layout</h2>
     <ol class="tutorial-steps">
-      <li>After installation, open <strong>Apps → Sweep TV</strong> on your TV. Sweep TV opens at its home screen.</li>
-      <li>To set up your Home button, Continue Watching, or sports, select the settings icon at the top right of Sweep TV Home, then open <strong>Sweep TV settings → System → Finish setup</strong>.</li>
-      <li>Use the remote to open a streaming app from the dock and confirm it launches. Press <strong>Back</strong> to return, or reopen Sweep TV from Apps.</li>
+      <li>Open <strong>Apps → Sweep TV</strong>. On a fresh install, move up or down and press <strong>OK</strong> to select a layout. Only one switch is on at a time.</li>
+      <li>Choose <strong>Apps only</strong> for the clock and dock, <strong>Essential</strong> for one row of picks with AQI and a market quote, or <strong>Full</strong> for Continue Watching, widgets and sports.</li>
+      <li>To switch later, select the settings icon at the top right and open <strong>Home layout</strong>. You can also use <strong>Sweep TV settings → Appearance → Home layout</strong>.</li>
     </ol>
     <figure class="tutorial-shot">
-  <a href="../../assets/themes-loop-still.webp"><img src="../../assets/themes-loop-still.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="Sweep TV home with streaming titles and favourite apps in the dock"></a>
-  <figcaption>After installation, open Sweep TV from Apps. Use the remote to test one of the apps in the dock.</figcaption>
-</figure>
+      <a href="../../assets/full/switches-full.jpg"><img src="../../assets/full/switches-full.jpg" width="1920" height="1080" loading="lazy" decoding="async" alt="Home layout with Full selected"></a>
+      <figcaption>The tick marks the active layout. Moving the highlight alone leaves your choice unchanged.</figcaption>
+    </figure>
+    <p>Open <strong>Finish setup</strong> in Quick settings to review the checklist. Completed steps are crossed out. The shortcut disappears when you finish. You can reopen it from <strong>Sweep TV settings → System</strong>.</p>
   </section>
 
   <section class="tutorial-section" id="home-button">
@@ -62,27 +63,28 @@
   <a href="../../assets/tutorials/home-app.webp"><img src="../../assets/tutorials/home-app.webp" width="1275" height="900" loading="lazy" decoding="async" alt="Sweep TV Home app menu with Sweep TV and Android TV Home"></a>
   <figcaption>Open <strong>Home app</strong> to see which launcher your remote’s Home button opens.</figcaption>
 </figure>
-    <p>If Home still opens the original launcher and you want to change it, open <strong>Control Center → Sweep TV settings → System → Finish setup → Home button helper</strong>. Review the optional <strong>Sweep TV</strong> Accessibility helper before enabling it. On some sideloaded installs, Android restricts that switch. If Android blocks it, you can still open Sweep TV from Apps.</p>
+    <p>If Home still opens the original launcher and you want to change it, open <strong>Quick settings → Sweep TV settings → System → Finish setup → Home button helper</strong>. Review the optional <strong>Sweep TV</strong> Accessibility helper before enabling it. On some sideloaded installs, Android restricts that switch. If Android blocks it, you can still open Sweep TV from Apps.</p>
     <p>Keep your original launcher installed so you can <a href="../../#recovery">switch back</a>.</p>
   </section>
 
   <section class="tutorial-section" id="continue-watching">
-    <h2>3. Set up Continue Watching</h2>
+    <h2>3. Set up Continue Watching in Full</h2>
     <p>In <strong>Sweep TV settings → System → Finish setup</strong>, review <strong>Notification access</strong> and the TV listings prompt, if available. On some versions the listings option is under <strong>Wi-Fi name and Watch Next</strong>. Notification access lets Sweep TV see supported apps’ playback sessions, and TV listings adds titles that apps publish to Android’s Watch Next row.</p>
     <figure class="tutorial-shot">
-  <a href="../../assets/tutorials/install-finish-setup.webp"><img src="../../assets/tutorials/install-finish-setup.webp" width="1200" height="675" loading="lazy" decoding="async" alt="Finish setup on the Redmi TV with Notification access and Wi-Fi name and Watch Next"></a>
-  <figcaption>On the Redmi, <strong>Finish setup</strong> shows Notification access and the Watch Next option.</figcaption>
+  <a href="../../assets/tutorials/install-finish-setup.webp"><img src="../../assets/tutorials/install-finish-setup.webp" width="848" height="640" loading="lazy" decoding="async" alt="Sweep TV Finish setup on a Xiaomi TV, with Notification access highlighted above Read TV listings"></a>
+  <figcaption>On this Xiaomi TV, <strong>Finish setup</strong> shows <strong>Notification access</strong> and <strong>Read TV listings</strong> for Continue Watching.</figcaption>
 </figure>
+    <p>Use Android’s special <strong>Notification access</strong> screen. The ordinary app notification switch controls alerts and does not enable playback tracking.</p>
     <p>Try playing a title in one of your streaming apps, then return to Sweep TV and check the Continue row. Entries depend on what each app and TV share.</p>
     <figure class="tutorial-shot">
-  <a href="../../assets/tutorials/continue.webp"><img src="../../assets/tutorials/continue.webp" width="1300" height="662" loading="lazy" decoding="async" alt="Sweep TV Continue Watching settings with a grid of streaming apps"></a>
-  <figcaption>Use the <strong>Continue Watching</strong> settings to choose which apps appear in the row.</figcaption>
-</figure>
+      <a href="../../assets/full/continue-reel.jpg"><img src="../../assets/full/continue-reel.jpg" width="1920" height="1080" loading="lazy" decoding="async" alt="Continue tab with portrait artwork"></a>
+      <figcaption>Full groups supported resume entries under Continue.</figcaption>
+    </figure>
   </section>
 
   <section class="tutorial-section" id="dock">
     <h2>4. Choose what appears on Home</h2>
-    <p>Open <strong>Sweep TV settings → System → Finish setup</strong> and scroll to <strong>Sports to follow</strong> to turn on Formula 1 or Cricket. Both are off when you have no saved choice.</p>
+    <p>In Full, open <strong>Sweep TV settings → System → Finish setup</strong> and scroll to <strong>Sports on Home</strong> to turn on Formula 1 or Cricket. Both are off when you have no saved choice.</p>
     <p>Highlight an app and hold <strong>OK</strong> on the remote. Use <strong>Add to dock</strong>, <strong>Move</strong>, or <strong>Remove from dock</strong> where available. Open <strong>Sweep TV settings</strong> to explore themes and dock styles.</p>
     <figure class="tutorial-shot">
   <a href="../../assets/tutorials/edit-dock.webp"><img src="../../assets/tutorials/edit-dock.webp" width="1300" height="670" loading="lazy" decoding="async" alt="Sweep TV Edit Dock apps screen showing selected favourites"></a>

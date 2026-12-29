@@ -1,8 +1,27 @@
 [
   {
+    "brand": "Xiaomi",
+    "model": "MiTV-MOOQ3",
+    "aliases": [
+      "Xiaomi TV",
+      "MOOQ3"
+    ],
+    "os": "Android TV 11",
+    "firmware": null,
+    "sweepVersion": "1.3.0-sweep.220",
+    "tested": "2026-12-30",
+    "status": "verified",
+    "launcher": "Updated a locally signed test build from 219 to 220. Confirmed the active layout remains checked while moving focus, selected Full and returned to Essential. Checked Content settings and the title menu.",
+    "limitations": "The separately built GitHub APK passed checksum and signing checks. This test did not cover a fresh install, sleep or the Power button."
+  },
+  {
     "brand": "Redmi",
     "model": "MiTV-MOOQ1",
-    "aliases": ["Redmi 55-inch", "Xiaomi Redmi", "tarzan"],
+    "aliases": [
+      "Redmi 55-inch",
+      "Xiaomi Redmi",
+      "tarzan"
+    ],
     "os": "Android TV 10",
     "firmware": null,
     "sweepVersion": "1.3.0-sweep.132",

@@ -1,147 +1,14 @@
 const $ = (selector) => document.querySelector(selector);
 
-const compareRange = $('#comparison-range');
-const comparison = $('#comparison-screen');
-
-function updateComparison() {
-  comparison.style.setProperty('--split', compareRange.value + '%');
-  compareRange.setAttribute('aria-valuetext', compareRange.value + '% of the original home screen');
-}
-compareRange.addEventListener('input', updateComparison);
-updateComparison();
-compareRange.hidden = false;
-
-function initWatchPreview() {
-  const demo = $('.watch-demo');
-  const providers = {
-    hotstar: 'JioHotstar',
-    'prime-video': 'Prime Video',
-    'apple-tv': 'Apple TV',
-    netflix: 'Netflix',
-    zee5: 'ZEE5',
-  };
-  const titles = [
-    ['modern-family', 'Modern Family', 'Series', 'hotstar', '8.5', 56],
-    ['grand-tour', 'The Grand Tour', 'Series', 'prime-video', '8.7', 68],
-    ['monarch', 'Monarch: Legacy of Monsters', 'Series', 'apple-tv', '7.0', 33],
-    ['lupin', 'Lupin', 'Series', 'netflix', '7.5', 76],
-    ['the-gorge', 'The Gorge', 'Film', 'apple-tv', '6.7', 47],
-    ['study-group', 'Study Group', 'Series', 'prime-video', '8.2', 29],
-    ['legend-of-hanuman', 'The Legend of Hanuman', 'Series', 'hotstar', '9.1', 64],
-    ['silo', 'Silo', 'Series', 'apple-tv', '8.1', 22],
-    ['gyaarah-gyaarah', 'Gyaarah Gyaarah', 'Series', 'zee5', '8.1', 41],
-    ['october', 'October', 'Film', 'hotstar', '7.6', 57],
-    ['stick', 'Stick', 'Series', 'apple-tv', '7.2', 36],
-    ['slow-horses', 'Slow Horses', 'Series', 'apple-tv', '8.4', 74],
-  ];
-  const track = demo.querySelector('.watch-track');
-  const title = demo.querySelector('[data-watch-title]');
-  const details = demo.querySelector('[data-watch-details]');
-  const status = demo.querySelector('[data-watch-status]');
-  const cards = [...titles, ...titles, ...titles].map(([key, , , provider, rating, progress]) => {
-    const card = document.createElement('div');
-    card.className = 'watch-card';
-    // These TV captures already contain the streaming app's icon.
-    if (key === 'modern-family') card.classList.add('has-provider-icon');
-    if (key === 'grand-tour') card.classList.add('has-portrait-provider-icon');
-    for (const view of ['portrait', 'landscape']) {
-      const image = document.createElement('img');
-      image.className = 'watch-art watch-' + view;
-      image.alt = '';
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.src = 'assets/watch-preview/' + key + '-' + view + '.webp';
-      card.append(image);
-    }
-    const bar = document.createElement('span');
-    bar.className = 'watch-progress';
-    bar.style.setProperty('--watch-progress', progress + '%');
-    const score = document.createElement('span');
-    score.className = 'watch-rating';
-    score.textContent = rating;
-    const badge = document.createElement('img');
-    badge.className = 'watch-provider-icon';
-    badge.alt = '';
-    badge.loading = 'lazy';
-    badge.decoding = 'async';
-    badge.src = 'assets/watch-preview/providers/' + provider + '.webp';
-    card.append(bar, score, badge);
-    return card;
-  });
-  track.replaceChildren(...cards);
-
-  let index = titles.length;
-  let canAnimate = false;
-  let timer;
-  let touchStart;
-  function select(next, manual = false) {
-    cards[index].classList.remove('is-current');
-    index = next;
-    cards[index].classList.add('is-current');
-    track.style.setProperty('--watch-index', index);
-    const position = index % titles.length;
-    const [, name, type, provider, rating] = titles[position];
-    title.textContent = name;
-    details.textContent = type + ' · ' + providers[provider] + ' · IMDb ' + rating;
-    if (manual) {
-      status.textContent = [name, details.textContent, (position + 1) + ' of ' + titles.length].join(', ');
-    }
-  }
-  function advance(direction, manual = false) {
-    if (index < titles.length || index >= titles.length * 2) {
-      // Reposition to the identical card in the middle copy before sliding again.
-      track.classList.add('is-repositioning');
-      select(titles.length + index % titles.length);
-      track.getBoundingClientRect();
-      track.classList.remove('is-repositioning');
-    }
-    select(index + direction, manual);
-    if (manual) {
-      clearTimeout(timer);
-      timer = undefined;
-      sync();
-    }
-  }
-  function sync(animate = canAnimate) {
-    canAnimate = animate;
-    if (canAnimate && !demo.querySelector(':focus-visible')) {
-      if (timer === undefined) timer = setTimeout(() => {
-        timer = undefined;
-        advance(1);
-        sync();
-      }, 2400);
-    } else {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-  }
-
-  demo.querySelector('[data-watch-previous]').addEventListener('click', () => advance(-1, true));
-  demo.querySelector('[data-watch-next]').addEventListener('click', () => advance(1, true));
-  demo.addEventListener('keydown', event => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    advance(event.key === 'ArrowRight' ? 1 : -1, true);
-  });
-  const viewport = demo.querySelector('.watch-window');
-  viewport.addEventListener('touchstart', event => { touchStart = event.touches[0]; }, {passive: true});
-  viewport.addEventListener('touchend', event => {
-    if (!touchStart) return;
-    const dx = event.changedTouches[0].clientX - touchStart.clientX;
-    const dy = event.changedTouches[0].clientY - touchStart.clientY;
-    touchStart = undefined;
-    if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) advance(dx < 0 ? 1 : -1, true);
-  }, {passive: true});
-  viewport.addEventListener('touchcancel', () => { touchStart = undefined; });
-  for (const event of ['focusin', 'focusout']) {
-    demo.addEventListener(event, () => queueMicrotask(() => sync()));
-  }
-  select(index);
-  demo.hidden = false;
-  $('#watch-still').hidden = true;
-  demo.closest('figure').querySelector('figcaption').textContent = 'Interactive preview · Sample titles and progress';
-  return {demo, sync};
-}
+const frames = document.querySelectorAll('[data-frame]');
+const preview = $('.hero-product [data-enlarge]');
+for (const frame of frames) frame.addEventListener('click', () => {
+  for (const option of frames) option.setAttribute('aria-pressed', String(option === frame));
+  const image = preview.querySelector('img');
+  image.src = 'assets/full/' + frame.dataset.frame + '.jpg';
+  image.alt = frame.textContent + ' in Sweep TV’s Full layout';
+  preview.dataset.title = frame.textContent;
+});
 
 function initAerialPreview(motionPreference) {
   const scenes = [
@@ -294,7 +161,6 @@ function initAerialPreview(motionPreference) {
   return {player, sync};
 }
 
-const watchPreview = initWatchPreview();
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const aerialPreview = initAerialPreview(motionPreference);
 const heroActions = $('.hero-actions');
@@ -313,7 +179,6 @@ const loopImages = new Map(Array.from(document.querySelectorAll('[data-loop]'), 
 let heroActionsVisible = false;
 let widgetVisible = false;
 let catalogVisible = false;
-let watchVisible = false;
 let aerialVisible = false;
 
 function typeHeroLabel(cta) {
@@ -362,7 +227,6 @@ function syncMotion() {
   }
   widgetShowcase.classList.toggle('is-moving', canAnimate && widgetVisible);
   catalogMedia.classList.toggle('is-moving', canAnimate && catalogVisible);
-  watchPreview.sync(canAnimate && watchVisible);
   aerialPreview.sync(!document.hidden && aerialVisible, canAnimate);
   syncHeroActions();
 }
@@ -376,7 +240,6 @@ const observer = new IntersectionObserver(entries => {
     if (target === heroActions) heroActionsVisible = isIntersecting;
     else if (target === widgetShowcase) widgetVisible = isIntersecting;
     else if (target === catalogMedia) catalogVisible = isIntersecting;
-    else if (target === watchPreview.demo) watchVisible = isIntersecting;
     else if (target === aerialPreview.player) aerialVisible = isIntersecting;
     else loopImages.get(target).visible = isIntersecting;
   }
@@ -386,7 +249,6 @@ for (const image of loopImages.keys()) observer.observe(image);
 observer.observe(heroActions);
 observer.observe(widgetShowcase);
 observer.observe(catalogMedia);
-observer.observe(watchPreview.demo);
 observer.observe(aerialPreview.player);
 syncMotion();
 
@@ -397,7 +259,7 @@ fetch('recommendation-engine.json').then(response => {
 }).then(({releases}) => {
   const current = releases?.[0];
   if (current && /^v\d+(?:\.\d+){0,2}$/.test(current.version) && ['Beta', 'Stable'].includes(current.stage)) {
-    engineVersion.textContent = current.stage === 'Stable' ? current.version.toUpperCase() : `${current.stage} ${current.version.toUpperCase()}`;
+    engineVersion.textContent = current.stage === 'Stable' ? current.version : current.version + " " + current.stage;
   }
 }).catch(() => { /* The homepage includes the current version for offline and no-script use. */ });
 

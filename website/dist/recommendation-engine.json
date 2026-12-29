@@ -1,10 +1,18 @@
 {
-  "name": "SweepTV Recommendation Engine",
+  "name": "Sweep Recommendation Engine",
   "releases": [
     {
       "version": "v1",
       "stage": "Beta",
-      "notes": "SweepTV's own selection and ranking logic combines curated, popular and recently released titles with streaming-app and language preferences. The shared catalogue refreshes every six hours; recommendation ranking runs locally. Beta coverage starts with India and varies by build and provider."
+      "notes": "The shared catalogue is scheduled to refresh every six hours. The TV applies app, language and rating preferences and ranks eligible titles locally. The hosted catalogue covers India. Availability varies by provider.",
+      "launcherBuild": 220,
+      "changes": [
+        "Essential shows a single row of up to 12 picks. Apps only skips recommendations.",
+        "Full prioritises recent trending titles and a 90-day release window.",
+        "Choose a minimum IMDb score and hide titles by profile.",
+        "Alternate portrait artwork can rotate daily in Full. Manual poster choices are retained.",
+        "Background recommendation work pauses while other apps are open."
+      ]
     }
   ]
 }

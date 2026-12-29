@@ -1,5 +1,6 @@
 const provider = document.querySelector('#sample-provider');
 const language = document.querySelector('#sample-language');
+const minimum = document.querySelector('#sample-rating');
 const reset = document.querySelector('#reset-sample');
 const status = document.querySelector('#sample-status');
 const grid = document.querySelector('#sample-titles');
@@ -14,7 +15,8 @@ function https(value) {
 
 function render() {
   const matching = titles.filter(title => (provider.value === 'all' || title.provider === provider.value)
-    && (language.value === 'all' || title.language === language.value));
+    && (language.value === 'all' || title.language === language.value)
+    && title.rating >= Number(minimum.value));
   const visible = matching.slice(0, 6);
   grid.replaceChildren();
   for (const title of visible) {
@@ -54,8 +56,9 @@ function render() {
 
 document.querySelector('.engine-filter-controls').addEventListener('submit', event => event.preventDefault());
 provider.addEventListener('change', render);
+minimum.addEventListener('change', render);
 language.addEventListener('change', render);
-reset.addEventListener('click', () => { provider.value = 'netflix'; language.value = 'en'; render(); });
+reset.addEventListener('click', () => { provider.value = 'netflix'; language.value = 'en'; minimum.value = '6'; render(); });
 
 fetch('examples.json').then(response => {
   if (!response.ok) throw new Error('Sample unavailable');
@@ -66,7 +69,7 @@ fetch('examples.json').then(response => {
     && providers[title.provider] && languages[title.language]
     && typeof title.rating === 'number' && title.rating > 0 && title.rating <= 10
     && https(title.poster) && https(title.link));
-  provider.disabled = language.disabled = reset.disabled = false;
+  provider.disabled = language.disabled = minimum.disabled = reset.disabled = false;
   render();
 }).catch(() => { status.textContent = 'The sample is temporarily unavailable. You can still explore how the engine works on this page.'; });
 
@@ -76,6 +79,6 @@ fetch('../recommendation-engine.json').then(response => {
 }).then(({releases}) => {
   const current = releases?.[0];
   if (!current || !/^v\d+(?:\.\d+){0,2}$/.test(current.version) || !['Beta', 'Stable'].includes(current.stage)) return;
-  const label = current.stage === 'Stable' ? current.version.toUpperCase() : `${current.stage} ${current.version.toUpperCase()}`;
+  const label = current.stage === 'Stable' ? current.version : current.version + " " + current.stage;
   for (const badge of document.querySelectorAll('[data-engine-version]')) badge.textContent = label;
 }).catch(() => { /* Static version badges remain available. */ });

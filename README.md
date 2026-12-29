@@ -2,49 +2,56 @@
   <img src="docs/media/sweep.svg" alt="" width="54">
   <h1>SweepMyTV</h1>
   <p><strong>A fast, lightweight launcher for Android TV and Google TV.</strong></p>
-  <p>Customize your home screen, discover titles with the Sweep Recommendation Engine, and follow Formula 1 and cricket from Home.</p>
+  <p>Choose Apps only, Essential or Full. Switch layouts at any time without reinstalling.</p>
   <p><a href="https://sweepmytv.com/">SweepMyTV.com</a> · <a href="#feature-tour">Feature tour</a> · <a href="#tested-tvs">Tested TVs</a> · <a href="docs/building.md">Build from source</a> · <a href="https://github.com/akhiltaneja/SweepMyTv/releases">Releases</a></p>
 </div>
 
-> **[Install SweepMyTV with Claude Code or Codex →](docs/INSTALL.md)**<br>
-> The guide includes a copy-ready setup prompt and paths for phone, USB and manual computer installation.
-
-<p align="center">
-  <a href="docs/media/sweep-home.webp"><img src="docs/media/sweep-home.webp" alt="SweepMyTV home with Continue Watching and the app dock" width="684"></a>
-</p>
-
-Screenshots show development builds running on a Redmi TV. Check the [release notes](https://github.com/akhiltaneja/SweepMyTv/releases) for features included in the downloadable build.
-
-<details>
-<summary>See the original Android TV Home</summary>
-
-![Stock Android TV Home on the same Redmi TV, with a promoted banner above the favourite apps](docs/media/android-tv-home.webp)
-
-</details>
+![Full layout showing Trending, header widgets and the app dock on a Xiaomi TV](website/dist/assets/full/full.jpg)
 
 ## Install
 
-SweepMyTV runs on **Android TV and Google TV devices with Android 8.0 or newer** that allow APK installation. For phone, laptop, and assisted setup, see the [installation guide](docs/INSTALL.md). It also covers [first launch](docs/INSTALL.md#first-launch) and the optional Home and Continue Watching permissions.
+For Android TV or Google TV running Android 8.0 or newer with APK installation enabled.
 
-**Current download** · Get the signed preview and release notes on [GitHub Releases](https://github.com/akhiltaneja/SweepMyTv/releases). See [Tested TVs](#tested-tvs) for model-specific coverage.
+1. [Enable wireless debugging](https://sweepmytv.com/tutorials/wireless-debugging/) on the TV. Connect your computer to the same Wi-Fi.
+2. Paste the [setup prompt](prompt.md) into **Claude Code or Codex** on your computer. It asks the assistant to find the TV, verify the newest preview and install it with ADB.
+3. Open **Sweep TV**, choose your layout and follow [Finish setup](https://sweepmytv.com/tutorials/first-time-setup/).
+
+[Install from Android or iPhone](https://sweepmytv.com/tutorials/phone/) · [Manual computer setup](https://sweepmytv.com/tutorials/laptop-adb/) · [All install methods](docs/INSTALL.md)
 
 ## Feature tour
 
+### One app, three Home layouts
+
+| Layout | What you see |
+| --- | --- |
+| Apps only | Your wallpaper, clock and app dock. No title rows. |
+| Essential | The light default. One row of up to 12 picks, local AQI and a rotating stock or index. |
+| Full | Continue Watching, Trending, Recently released, custom widgets and sports. |
+
+Open **Quick settings → Home layout** or **Sweep TV settings → Appearance → Home layout**. Move the highlight with the D-pad and press OK. The tick on the left marks the active choice. Existing installs keep their layout.
+
+![Three switches with Full selected](website/dist/assets/full/switches-full.jpg)
+
+### Sweep Recommendation Engine v1 Beta
+
+The hosted catalogue works without a personal API key. Sweep filters by supported installed apps, original language and minimum IMDb rating, then ranks eligible titles on your TV. The default rating is 6+. Choose another threshold or select Any rating in **Content settings**. You can also switch engines there and use TMDB with your own key.
+
+- Trending gives priority to releases from the past year. Recently released focuses on the past 90 days.
+- Hold OK to hide a recommendation for your profile. Restore it in **Content settings → Hidden titles**.
+- Choose another portrait poster where available. Full can rotate artwork daily while keeping your manual choices.
+- Home prepares nearby posters, adjusts its cache to device memory and pauses recommendation work while another app is open.
+
+[Try the filters and explore local ranking](https://sweepmytv.com/recommendation-engine/). Provider coverage varies by region and plan.
+
+| Content settings | Hold OK on a recommendation |
+| --- | --- |
+| ![Engine, languages, minimum IMDb rating and hidden titles](website/dist/assets/full/content-full.jpg) | ![Title actions for hiding a pick or changing the poster](website/dist/assets/full/title-options.jpg) |
+
 ### Continue Watching
 
-Resume a title from Home when the streaming app shares a title and playback information with Android TV. Choose which supported apps appear in the row.
+In Full, move right through Continue, Trending and Recently released to loop back to the start. Resume entries depend on what supported apps share through Android TV listings and playback sessions. See [playback permissions](https://sweepmytv.com/tutorials/first-time-setup/#continue-watching).
 
-![Continue Watching moving between Vibe and Modern Family on the TV](docs/media/continue-watching.gif)
-
-### Discover what to watch
-
-Browse trending titles, recent releases, and shelves for supported apps. Use original-language preferences to narrow recommendations. Title details may include artwork, a synopsis, ratings, and a link to the title in its app. Exact title links depend on the provider and available metadata.
-
-| Recommendations | Title details |
-| --- | --- |
-| [![SweepMyTV recommendation and recent-release poster rows](docs/media/recommendations.webp)](docs/media/recommendations.webp) | [![Slow Horses details with poster, synopsis, cast, rating, and Apple TV action](docs/media/title-details.webp)](docs/media/title-details.webp) |
-
-**Sweep Recommendation Engine v1 Beta** checks artwork, title links, and streaming availability before publishing picks. Prime Video picks exclude rent-only titles. You can try the engine without a personal TMDB key. Recommendation availability depends on your region, streaming apps, and build. See the [engine version history](https://sweepmytv.com/recommendation-engine.json).
+![Continue Watching in the Full layout](website/dist/assets/full/continue-reel.jpg)
 
 ### Formula 1 and cricket
 
@@ -56,29 +63,17 @@ Browse trending titles, recent releases, and shelves for supported apps. Use ori
 
 [![Three cricket scorecards with teams, scores, and match status](docs/media/cricket.webp)](docs/media/cricket.webp)
 
-### Dock, themes, and top bar
+### Dock, themes, widgets and screensaver
 
-Pin your favourite apps and adjust the dock’s size, shape, and background. Choose Sunlight to follow the time of day, pick a fixed palette, or use colours drawn from artwork. Available quick-access controls and remote shortcuts vary by device.
+Pin apps and adjust their size and shape. Use a wallpaper, follow daylight or draw colours from artwork. Full offers additional header widgets and sports controls. Formula 1 and cricket both start off.
 
-![Dock background styles shown on the SweepMyTV home screen](docs/media/dock-styles.gif)
+![Appearance and Home layout in Full](website/dist/assets/full/settings-full.jpg)
 
-[![Appearance menu with Sunlight, artwork, and other themes](docs/media/themes.webp)](docs/media/themes.webp)
-
-Choose the top-bar widgets you want, including local air-quality estimates, holidays, market prices, and device status. Inputs, network, and settings are within reach.
-
-[![Top-bar widgets with a local festival, market quote, air-quality estimate, and shortcuts](docs/media/top-bar.webp)](docs/media/top-bar.webp)
-
-### Home settings and Aerial Views
-
-Choose which home sections appear, adjust content and display settings, or use the phone customization shortcut for supported options.
-
-| Home Page Widgets settings | Aerial Views on the TV |
-| --- | --- |
-| [![SweepMyTV settings showing home widgets and content visibility](docs/media/settings.webp)](docs/media/settings.webp) | [![Aerial Views playing over Torres del Paine National Park, Chile](docs/media/aerial-views.webp)](docs/media/aerial-views.webp) |
-
-Aerial Views is optional. Playback quality depends on your TV’s display and decoding capabilities and the available clip.
+[Browse settings](https://sweepmytv.com/tutorials/settings/) or [set up Aerial Views](https://sweepmytv.com/tutorials/settings/#screen-saver). The independent screensaver has its own installation and device requirements.
 
 ## Tested TVs
+
+On a **Xiaomi MiTV-MOOQ3** running Android TV 11, we tested an in-place update from local build 219 to 220, changed layouts, verified the selector and checked the per-title options. The public preview was built separately on GitHub. [Browse the device reports](https://sweepmytv.com/tvs/).
 
 The **Redmi MiTV-MOOQ1** running Android TV 10 is our reference device. On 17 November 2026, we observed Home navigation, Formula 1, cricket, and one exact Apple TV title handoff on development build `1.3.0-sweep.132`. Fresh installation, the physical Power button, and sleep and wake were outside that test pass.
 
@@ -91,6 +86,8 @@ Install Sweep TV by itself or review cleanup separately for your exact device an
 Before disabling anything, keep the stock launcher installed and save a record of the changes. To return to stock Home, turn off Sweep TV’s Home helper if enabled and select your original launcher in the TV’s Home app picker where available. Use the saved recovery record to restore packages changed during cleanup.
 
 ## Updates and troubleshooting
+
+Recent builds check for updates while Home is active. Choose **Update now**, **Later** for a one-day reminder, or **System → Updates**. Builds before 206 need a one-time manual update. Automatic installation is opt-in on Android 12 and newer and remains subject to Android confirmation. [How updates work](docs/INSTALL.md#updating-sweep-tv).
 
 Use [GitHub Releases](https://github.com/akhiltaneja/SweepMyTv/releases) for signed APKs, checksums, and component notes. An update must use the same signing certificate as the installed APK to preserve app data.
 

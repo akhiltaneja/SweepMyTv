@@ -106,12 +106,21 @@ The advanced `--disable-stock PACKAGE` option requires your specific choice of t
 
 Follow the [first-time setup guide](https://sweepmytv.com/tutorials/first-time-setup/) after installing.
 
-Open **Apps → Sweep TV**. On a fresh install, choose **Make default** to open Android’s confirmation or **Try it first** to explore. If Android already uses Sweep TV as Home, the launcher opens directly.
+Open **Apps → Sweep TV**. On a fresh install, choose a Home layout with the D-pad and press **OK**. The checked switch on the left marks the active layout.
 
+- **Apps only** keeps your clock, wallpaper and dock.
+- **Essential** is the light default with up to 12 picks, air quality and a market quote.
+- **Full** adds Continue Watching, Trending, Recently released, more widgets and sports.
+
+![Home layout menu with Full selected](../website/dist/assets/full/switches-full.jpg)
+
+Switch later in **Quick settings → Home layout** or **Sweep TV settings → Appearance → Home layout**. Changing layouts keeps your preferences. Existing installs keep their layout on update.
+
+- **Set Home.** Use **Finish setup** to select Sweep TV as Home where Android allows it. Confirm any system prompt on your TV.
 - **Check Home.** Press the physical Home button from another app. If it opens PatchWall or Live TV, choose **Quick Settings → Finish setup → Home button opens another app?** for help with your remote.
-- **Review your checklist.** Open **Quick Settings → Finish setup** at any time. A green row with a check and crossed-out text marks a completed step. You can open completed steps again.
-- **Choose features when you want them.** TV listings adds supported Continue Watching entries. For playback from more apps, enable **Sweep TV: recently watched** under Android’s **Notification access**. Select **Set up Aerial Views** to configure the screensaver. Under **Sports on Home**, switch **Formula 1** and **Cricket** on or off independently. Both start off.
-- **Make it yours.** Choose your dock apps and theme in Sweep TV settings. You can install and use the launcher without a catalog key. The available discovery options depend on your build.
+- **Review your checklist.** Open **Quick settings → Finish setup** while tasks remain. Reopen it from **Sweep TV settings → System** after completion. A green row with a check and crossed-out text marks a completed step. You can open completed steps again.
+- **Choose features when you want them.** In Full, TV listings can add supported Continue Watching entries. For playback from more apps, enable **Sweep TV: recently watched** under Android’s **Notification access**. Select **Set up Aerial Views** to configure the screensaver. Under **Sports on Home**, switch **Formula 1** and **Cricket** on or off independently. Both start off.
+- **Make it yours.** Choose your dock apps and theme in Sweep TV settings. You can install and use the launcher without a catalog key. Open **Content settings** to choose your engine, original languages and minimum IMDb rating. [See how recommendations work](https://sweepmytv.com/recommendation-engine/).
 - **Check your TV.** Try the physical remote, streaming playback, and any inputs you use. [Report your TV](https://github.com/akhiltaneja/SweepMyTv/issues/new?template=tv-test.yml) with its model and firmware if you can share your results.
 
 Builds with install reporting enabled automatically send a randomly generated installation ID and the app version after you open Sweep TV. The service keeps a hash of the ID to count each installation once. Check the release notes for availability.

@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A lightweight launcher for Android TV and Google TV with a cleaner home screen, Continue Watching, and curated streaming recommendations.">
+  <meta name="description" content="Choose Apps only, Essential or Full on Android TV and Google TV. Get recommendations from your streaming apps, resume shows and customise your dock.">
   <meta name="theme-color" content="#101010">
   <title>SweepMyTV — A cleaner home for Android TV and Google TV</title>
   <link rel="canonical" href="https://sweepmytv.com/">
   <meta property="og:title" content="SweepMyTV — A cleaner home for Android TV and Google TV">
-  <meta property="og:description" content="A lightweight launcher for Android TV and Google TV with a cleaner home screen, Continue Watching, and curated streaming recommendations.">
+  <meta property="og:description" content="Choose Apps only, Essential or Full on Android TV and Google TV. Get recommendations from your streaming apps, resume shows and customise your dock.">
   <meta property="og:url" content="https://sweepmytv.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SweepMyTV">
-  <meta property="og:image" content="https://sweepmytv.com/assets/home-current.webp">
-  <meta property="og:image:alt" content="SweepMyTV home screen with the Continue Watching row and app dock">
+  <meta property="og:image" content="https://sweepmytv.com/assets/full/full.jpg">
+  <meta property="og:image:alt" content="Sweep TV in Full with Trending and the app dock">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="assets/sweep.svg">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?b=220">
   <link rel="preload" href="assets/outfit.ttf" as="font" type="font/ttf" crossorigin>
-  <script src="app.js" defer></script>
+  <script src="app.js?b=220" defer></script>
   <script src="tutorials.js" defer></script>
 </head>
 <body class="home-page">
@@ -28,7 +28,7 @@
     <nav aria-label="Main navigation">
       <a href="#setup">Install</a>
       <a href="recommendation-engine/">Engine</a>
-      <a href="#sports">Sports</a>
+      <a href="#layouts">Layouts</a>
       <a href="tutorials/">Tutorials</a>
       <a href="tvs/">Tested TVs</a>
     </nav>
@@ -43,7 +43,7 @@
       <div class="hero-layout wrap">
         <div class="hero-intro">
           <h1 id="hero-title">Less clutter. <em>Better picks.</em></h1>
-          <p>A lightweight, customisable home screen with picks from your streaming apps, powered by our <a href="#recommendations">recommendation engine</a>.</p>
+          <p>Three layouts for Android TV and Google TV. Keep just your apps or find your next watch with the <a href="#recommendations">Sweep Recommendation Engine</a>.</p>
           <div class="hero-actions">
             <a class="button primary" href="#setup" data-hero-cta aria-label="Upgrade my TV">
               <span class="hero-cta-copy" aria-hidden="true">
@@ -53,7 +53,7 @@
               </span>
               <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#arrow-down"/></svg>
             </a>
-            <a class="button outline" href="#setup" data-hero-cta aria-label="Declutter my TV">
+            <a class="button outline" href="#cleanup" data-hero-cta aria-label="Declutter my TV">
               <span class="hero-cta-copy" aria-hidden="true">
                 <span class="hero-cta-text">Declutter my TV</span>
                 <span class="hero-cta-option">Debloat my TV</span>
@@ -62,17 +62,15 @@
             </a>
           </div>
         </div>
-        <figure class="comparison hero-product">
-          <div class="television">
-            <div class="comparison-screen" id="comparison-screen">
-              <img class="comparison-after" src="assets/home-current.webp" width="1728" height="972" alt="SweepMyTV on a Redmi TV, with Continue Watching, an app dock, and a compact top bar" fetchpriority="high">
-              <img class="comparison-before" src="assets/before-android-tcl.webp" width="1488" height="837" alt="Android TV Home with featured content and favorite apps">
-              <span class="comparison-tag before-tag">Before</span><span class="comparison-tag after-tag">SweepMyTV</span>
-              <span class="comparison-divider" aria-hidden="true"><span><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#chevrons"/></svg></span></span>
-              <input id="comparison-range" type="range" min="0" max="100" value="50" aria-label="Reveal more of the original home screen" aria-valuetext="50% of the original home screen" hidden>
-            </div>
-          </div>
-          <figcaption><a href="https://www.tcl.com/th/th/blog/what-is-an-android-tv">Android TV Home image from TCL</a><span>After captured on our Redmi TV</span></figcaption>
+        <figure class="hero-product">
+          <div class="television"><button class="media-button" type="button" data-enlarge data-title="Trending" data-note="Full layout · Xiaomi TV · Build 220" aria-label="Enlarge Full layout">
+            <img src="assets/full/full.jpg" width="1920" height="1080" fetchpriority="high" alt="Trending in Sweep TV’s Full layout">
+          </button></div>
+          <figcaption class="preview-options" role="group" aria-label="Preview Full layout">
+            <button type="button" data-frame="continue-reel" aria-pressed="false">Continue</button>
+            <button type="button" data-frame="full" aria-pressed="true">Trending</button>
+            <button type="button" data-frame="new-full" aria-pressed="false">Recently released</button>
+          </figcaption>
         </figure>
       </div>
     </section>
@@ -81,6 +79,7 @@
         <div class="editorial-heading">
           <h2 id="setup-title">Install SweepMyTV with Claude or Codex.</h2>
           <p>Use Claude, Codex, or another coding assistant on a computer connected to the same Wi-Fi as your Android TV or Google TV.</p>
+          <p><a href="https://github.com/akhiltaneja/SweepMyTv/releases/tag/v1.3.0-sweep.220">Sweep TV Preview · Build 220 release notes</a></p>
         </div>
         <div class="setup-layout">
           <ol class="steps" role="list">
@@ -110,7 +109,7 @@
               <span class="step-number" aria-hidden="true">03</span>
               <div class="step-body">
                 <h3><a href="tutorials/first-time-setup/">Complete setup on your TV</a></h3>
-                <p>Open <strong>Finish setup</strong> in Sweep TV settings and allow permissions for the features you want to use.</p>
+                <p>Choose your <a href="#layouts">Home layout</a>. Open <strong>Finish setup</strong> to set Home and allow access for the features you use.</p>
               </div>
             </li>
           </ol>
@@ -125,9 +124,25 @@
         </div>
       </div>
     </section>
+    <section id="layouts" class="wrap section-space" aria-labelledby="layouts-title">
+      <div class="editorial-heading"><p class="eyebrow">Home layout</p><h2 id="layouts-title">One app. Three layouts.</h2>
+        <p>Pick a layout when you first open Sweep TV. Switch anytime in <strong>Quick settings → Home layout</strong>.</p>
+      </div>
+      <div class="layout-guide">
+        <dl>
+          <dt>Apps only</dt><dd>A clock, your wallpaper and the app dock. No posters to load.</dd>
+          <dt>Essential <span>Light · Default</span></dt><dd>One row of up to 12 picks, air quality and a rotating stock or index. No news feed.</dd>
+          <dt>Full</dt><dd>Continue Watching, Trending and Recently released, plus custom widgets, Formula 1 and cricket.</dd>
+        </dl>
+        <figure><button type="button" class="media-button" data-enlarge data-title="Home layout" data-note="Full selected · Xiaomi TV · Build 220"><img loading="lazy" src="assets/full/switches-full.jpg" width="1920" height="1080" alt="Home layout menu with the left switch checked for Full"></button>
+          <figcaption>Press OK to switch. The tick on the left shows your active layout.</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section id="sports" class="sports-section section-space" aria-labelledby="sports-title">
       <div class="wrap">
-        <div class="editorial-heading"><h2 id="sports-title">Sports Center</h2><p>Check scores, schedules, and standings from Home.</p></div>
+        <div class="editorial-heading"><h2 id="sports-title">Sports Center</h2><p>In Full, turn on Formula 1 or cricket to follow scores, schedules and standings.</p></div>
         <article class="sport">
           <div class="media-heading"><h3>Formula 1</h3><p>Race countdown, published session results, driver standings, and the last Grand Prix.</p></div>
           <button class="media-button" type="button" data-enlarge data-title="Formula 1 Race Center" aria-label="Enlarge the Formula 1 screenshot"><img src="assets/f1-redmi.webp" width="1440" height="628" loading="lazy" decoding="async" alt="Formula 1 Race Center with the Las Vegas Grand Prix countdown, championship standings, and race results"></button>
@@ -142,29 +157,27 @@
       <div class="wrap">
         <div class="engine-layout">
           <div class="engine-intro">
-            <p class="eyebrow catalog-version">Built by SweepTV <span data-engine-version>Beta V1</span></p>
-            <h2 id="catalog-title">SweepTV Recommendation Engine</h2>
-            <p class="engine-lead">Your apps. Your languages. Better things to watch.</p>
-            <p>Our in-house recommendation engine brings together curated picks, popular titles and recent releases, then narrows them to the streaming apps and languages you choose.</p>
-            <p class="engine-credit">Our own selection and ranking logic, built on third-party title metadata, ratings and streaming availability.</p>
+            <p class="eyebrow catalog-version">Discovery <span data-engine-version>v1 Beta</span></p>
+            <h2 id="catalog-title">Sweep Recommendation Engine</h2>
+            <p class="engine-lead">Picks from the apps you use.</p>
+            <p>Choose your languages and minimum IMDb rating. Sweep ranks titles on your TV and rotates the selection throughout the day.</p>
           </div>
-          <ul class="engine-points" role="list">
-            <li><h3>A catalogue with checks</h3><p>Picks are checked for artwork, title links and streaming availability. IMDb ratings appear when available, and Prime Video picks exclude rent-only titles.</p></li>
-            <li><h3>Your apps and languages</h3><p>Only Netflix and English selected? Recommendations stay within those choices, including the picks used to fill a shorter app row.</p></li>
-            <li><h3>Refreshed every six hours</h3><p>The shared catalogue refreshes every six hours, while your TV rotates its recommendations from the available pool.</p></li>
-            <li><h3>Ready for your next visit</h3><p>Saved picks and artwork are reused on your TV. Ranking happens locally; the shared catalogue request sends no viewing history.</p></li>
+          <ul class="engine-points">
+            <li><h3>Newer releases first</h3><p>Trending favours the past year. Recently released focuses on the past 90 days.</p></li>
+            <li><h3>Set your threshold</h3><p>Start at 6+ or change the rating filter in Content settings.</p></li>
+            <li><h3>Make it yours</h3><p>Hold OK to hide a recommendation for your profile or change its poster when another is available.</p></li>
+            <li><h3>Fewer repeats</h3><p>Local ranking balances popular titles with recent activity and a mix of providers.</p></li>
           </ul>
         </div>
-        <p class="engine-beta-note">Beta V1 is being tested with the India catalogue. Availability depends on your build and streaming apps; coverage and picks may change as we refine the rules.</p>
-        <p class="engine-more"><a class="button outline" href="recommendation-engine/">Explore the engine in detail</a></p>
+        <p class="engine-more"><a class="button outline" href="recommendation-engine/">Try the filters</a></p>
         <figure class="feature-media catalog-media">
-          <button class="media-button" type="button" data-enlarge data-title="SweepMyTV recommendations" aria-label="Enlarge the recommendations screenshot">
-            <img class="catalog-still" src="assets/discovery.webp" width="1440" height="484" loading="lazy" decoding="async" alt="SweepMyTV’s Our Recommendations shelf with streaming titles and poster artwork">
+          <button class="media-button" type="button" data-enlarge data-title="Recently released" data-note="Full layout · Xiaomi TV" aria-label="Enlarge the recommendations screenshot">
+            <img class="catalog-still" src="assets/full/new-full.jpg" width="1920" height="1080" loading="lazy" alt="Recently released in the Full layout">
             <span class="catalog-reel" aria-hidden="true">
               <span class="catalog-reel-window"><span class="catalog-reel-track"></span></span>
             </span>
           </button>
-          <figcaption>Poster artwork from the Redmi test TV</figcaption>
+          <figcaption>Select the posters to see Recently released in Full.</figcaption>
         </figure>
       </div>
     </section>
@@ -191,25 +204,10 @@
     </section>
     <section class="feature-section watch-section section-space" id="features" aria-labelledby="watch-title">
       <div class="wrap">
-        <div class="editorial-heading heading-center"><h2 id="watch-title">Aggregated Continue Watching</h2><p>Resume shows and movies from supported streaming apps in one row.</p></div>
+        <div class="editorial-heading heading-center"><h2 id="watch-title">Continue Watching</h2><p>Pick up where you left off across supported apps. In Full, keep pressing Right to move from Continue to Trending and Recently released.</p></div>
         <figure class="feature-media large-media">
-          <picture id="watch-still"><img src="assets/continue-loop-still.webp" width="1440" height="479" loading="lazy" decoding="async" alt="Vibe is expanded in the Continue Watching row on the SweepMyTV home screen"></picture>
-          <div class="watch-demo" role="group" aria-label="Continue Watching preview" hidden>
-            <div class="watch-demo-header">
-              <span class="watch-tab">Continue</span>
-              <div class="watch-controls">
-                <button class="icon-button" type="button" data-watch-previous aria-label="Previous title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#arrow-right"/></svg></button>
-                <button class="icon-button" type="button" data-watch-next aria-label="Next title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#arrow-right"/></svg></button>
-              </div>
-            </div>
-            <div class="watch-window" aria-hidden="true"><div class="watch-track"></div></div>
-            <div class="watch-active">
-              <strong data-watch-title></strong>
-              <span data-watch-details></span>
-            </div>
-            <p class="sr-only" data-watch-status aria-live="polite"></p>
-          </div>
-          <figcaption>Continue Watching on the Redmi test TV</figcaption>
+          <button type="button" class="media-button" data-enlarge data-title="Continue Watching" data-note="Full layout · Xiaomi TV"><img src="assets/full/continue-reel.jpg" width="1920" height="1080" loading="lazy" alt="Portrait posters and playback progress in Continue on Sweep TV"></button>
+          <figcaption>Full layout on Xiaomi TV · <a href="tutorials/first-time-setup/">Set up playback access</a></figcaption>
         </figure>
       </div>
     </section>
@@ -233,8 +231,8 @@
           </li>
         </ul>
         <figure class="feature-media theme-media">
-          <picture><img src="assets/themes-loop-still.webp" width="1920" height="1080" data-loop="assets/themes-redmi-loop.webp" loading="lazy" decoding="async" alt="SweepMyTV on a Redmi TV cycling through Sunlight, App colours, Midnight, Forest, Ember, Graphite, and Black glow"></picture>
-          <figcaption>Seven themes applied and captured on the Redmi TV</figcaption>
+          <picture><img src="assets/themes-loop-still.webp" width="1920" height="1080" data-loop="assets/themes-redmi-loop.webp" loading="lazy" decoding="async" alt="SweepMyTV Home on a Redmi TV cycling through seven themes and a Picture of the day wallpaper example"></picture>
+          <figcaption>Seven themes and a Picture of the day example, captured on the Redmi TV</figcaption>
         </figure>
       </div>
     </section>
@@ -242,7 +240,7 @@
       <div class="wrap widget-layout">
         <div class="editorial-heading">
           <h2 id="top-bar-title">Top bar widgets</h2>
-          <p>Choose what sits beside the clock, from local air quality to free RAM.</p>
+          <p>Full lets you choose what sits beside the clock. Essential keeps just air quality and a market quote.</p>
         </div>
         <figure class="widget-showcase">
           <ul class="widget-pills" aria-label="Examples of top bar widgets">
@@ -320,6 +318,8 @@
         <a href="tutorials/">Browse setup and settings guides <span aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#arrow-right"/></svg></span></a>
       </div>
       <div class="faq-items">
+        <details><summary>How do I get updates?<span aria-hidden="true">+</span></summary>
+          <p>Open <strong>Sweep TV settings → System → Updates</strong>. Recent builds check about every six hours while Home is active. Choose Update now or Later. Android 12 and newer offer an automatic install option that starts off. Android can still ask for confirmation. On an older build, install the <a href="https://github.com/akhiltaneja/SweepMyTv/releases">newest preview</a> over your existing copy to keep your data.</p></details>
         <details>
           <summary>Will this work on my TV?<span aria-hidden="true">+</span></summary>
           <p>SweepMyTV runs on Android TV and Google TV devices with Android 8.0 or newer that allow APK installation. You can use your existing TV and remote without rooting. <a href="tvs/">See tested TVs</a>.</p>
@@ -383,7 +383,6 @@
           <div class="footer-credit-copy">
             <p>SweepMyTV includes selected components from <a href="https://cleanyour.tv/">CleanYourTV</a> and retains code from <a href="https://github.com/rajupp/talkies">Talkies</a> in parts of the title row and media-session listener. <a href="notices/THIRD-PARTY-NOTICES.txt">Read third-party notices</a>.</p>
             <p>Some captures contain artwork supplied by TMDB or streaming apps. SweepMyTV is not endorsed or certified by TMDB. F1 portraits, logos, and circuit imagery come from Formula1.com’s public media assets. Streaming service names and motorsport imagery belong to their respective owners.</p>
-            <p>The Continue Watching preview uses title artwork from <a href="https://www.themoviedb.org/">TMDB</a> and the Redmi test TV captures.</p>
             <p>The Picture of the day example uses <a href="https://www.usgs.gov/media/images/denali-national-park-and-preserve-1">Reflection Lake by Tim Rains, National Park Service</a>.</p>
             <p>The Redmi cleanup illustration uses the published app icons for <a href="https://play.google.com/store/apps/details?id=com.mitv.tvhome.atv">PatchWall</a>, <a href="https://play.google.com/store/apps/details?id=com.mitv.tvhome.mitvplus">Xiaomi TV+</a>, and TV Manager. MiChannel and Xiaomi analytics use the <a href="https://www.mi.com/global/about/">Xiaomi brand mark</a>. Retail demo uses Android’s default package icon.</p>
           </div>
@@ -393,6 +392,6 @@
     </div>
   </footer>
 
-  <dialog id="preview-dialog" aria-labelledby="preview-dialog-title"><div class="dialog-bar"><h2 id="preview-dialog-title">Sweep TV home screen</h2><button class="icon-button" data-close-dialog aria-label="Close preview" type="button"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#close"/></svg></button></div><img id="dialog-image" src="assets/home-current.webp" width="1728" height="972" alt="Expanded SweepMyTV home screen"><p id="dialog-note">Captured on our Redmi TV</p></dialog>
+  <dialog id="preview-dialog" aria-labelledby="preview-dialog-title"><div class="dialog-bar"><h2 id="preview-dialog-title">Sweep TV home screen</h2><button class="icon-button" data-close-dialog aria-label="Close preview" type="button"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="assets/ui-icons.svg#close"/></svg></button></div><img id="dialog-image" src="assets/full/full.jpg" width="1728" height="972" alt="Expanded SweepMyTV home screen"><p id="dialog-note">Captured on our Redmi TV</p></dialog>
 </body>
 </html>
