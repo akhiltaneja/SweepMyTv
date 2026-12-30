@@ -64,9 +64,18 @@ adb connect 192.168.1.100:42189</code></pre><p><strong>If the TV offers network 
 <p>Run <code>adb devices -l</code> and confirm your TV appears as <code>device</code>. Then use its exact address or serial and the path to your APK.</p><pre><code>adb devices -l
 adb -s 192.168.1.100:5555 install -r sweep-tv.apk</code></pre><p>Run from the APK folder or pass its full path. Use <code>./adb</code> on macOS/Linux or <code>.\adb.exe</code> in PowerShell if the executable is in your current folder and outside your PATH. After <code>Success</code>, open Sweep TV from Apps and turn off debugging when finished.</p>
 <figure class="tutorial-shot">
-  <a href="../../assets/themes-loop-still.webp"><img src="../../assets/themes-loop-still.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="Sweep TV home with streaming titles and favourite apps in the dock"></a>
-  <figcaption>After installation, open Sweep TV from Apps. Use the remote to test one of the apps in the dock.</figcaption>
+  <a href="../../assets/full/full.jpg"><img src="../../assets/full/full.jpg" width="1920" height="1080" loading="lazy" decoding="async" alt="Sweep TV home with streaming titles and favourite apps in the dock"></a>
+  <figcaption>Open Sweep TV from Apps, choose a layout and test an app in the dock. Full is shown here.</figcaption>
 </figure>
+</section>
+
+<section class="tutorial-section" id="home-handover">
+  <h2>Set and verify Android Home</h2>
+  <p>With ADB connected, run the <a href="https://github.com/akhiltaneja/SweepMyTv/blob/codex/initial-release/launcher/setup-tv.py">Sweep TV setup script</a> from the GitHub checkout. Replace <code>TV_ADDRESS</code> with your TV's address or serial.</p>
+  <pre><code>python3 launcher/setup-tv.py --tv TV_ADDRESS --set-home</code></pre>
+  <p>The installer saves your previous Home and checks which launcher opens from Settings. On Xiaomi and Redmi, follow the terminal prompts to press Home once and then twice. Report any flash or unexpected screen. If the handover fails, the installer tries to restore your previous Home and reports what Android opened.</p>
+  <p>Already using Sweep TV? Run the same command with <code>--test-remote</code> in place of <code>--set-home</code> to check both presses with your current settings.</p>
+  <p>Add <code>--screensaver</code> if you want the built-in Sweep TV Clock. This option requires a build that includes it. See the <a href="https://github.com/akhiltaneja/SweepMyTv/blob/codex/initial-release/docs/INSTALL.md#set-and-verify-android-home">computer setup and recovery guide</a> for device-specific steps.</p>
 </section>
 
 <nav class="tutorial-related" aria-label="Related guides"><a href="../first-time-setup/">Continue to first-time setup <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="../../assets/ui-icons.svg#arrow-right"/></svg></a><a href="../">Choose another install method <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="../../assets/ui-icons.svg#arrow-right"/></svg></a></nav>

@@ -174,12 +174,22 @@
       <figcaption><ol><li><strong>Auto detects a suitable option</strong></li><li><strong>4K SDR</strong></li><li><strong>1080p options</strong></li><li><strong>Open Aerial Views for sources</strong></li></ol></figcaption>
     </figure>
 <dl class="setting-fields">
-  <div><dt>Choose a screen saver</dt><dd>Select from the services installed on your TV. Options may include Clock or Lock, Colours, Android TV Backdrop, a manufacturer screen saver, and Aerial Views. The tick identifies the selection.</dd></div>
+  <div><dt>Choose a screen saver</dt><dd>Sweep TV Clock is built in on supported builds. Select from the services installed on your TV. Options may include Clock or Lock, Colours, Android TV Backdrop, a manufacturer screen saver, and Aerial Views. The tick identifies the selection.</dd></div>
   <div><dt>Get Aerial Views</dt><dd>Opens its Google Play listing where available. Aerial Views is a separate app.</dd></div>
   <div><dt>Aerial Views settings</dt><dd>Appears under the selected Aerial Views entry. Auto checks your display and hardware decoder and can select 4K Dolby Vision (HDR) for supported clips. 4K SDR is for compatible 4K devices. 1080p SDR uses less bandwidth, and 1080p H.264 is for older decoders. Confirm the import in Aerial Views to apply the choice.</dd></div>
   <div><dt>Open Aerial Views</dt><dd>Edit its playback and source settings directly.</dd></div>
   <div><dt>Start screen saver now and Idle time</dt><dd>Start a preview, or open Android’s idle time settings if your TV exposes them.</dd></div>
 </dl>
+
+<h3>Set Sweep TV Clock when the TV has no screen saver picker</h3>
+<p>Connect over ADB using the <a href="../laptop-adb/#home-handover">computer setup guide</a> and run <code>python3 launcher/setup-tv.py --tv TV_ADDRESS --screensaver</code>. Keep the recovery record if you want to restore the previous screensaver.</p>
+
+<h3>Set Aerial Views when the TV has no screen saver picker</h3>
+<p>Install Aerial Views first. Connect your computer to the TV using the <a href="../laptop-adb/">ADB connection steps</a>. Replace <code>TV_ADDRESS</code> with your TV’s address or serial from <code>adb devices -l</code>. Save the output of the first command so you can restore your previous selection.</p>
+<pre><code>adb -s TV_ADDRESS shell settings --user current get secure screensaver_components
+adb -s TV_ADDRESS shell settings --user current put secure screensaver_components com.neilturner.aerialviews/.ui.screensaver.DreamActivity
+adb -s TV_ADDRESS shell settings --user current get secure screensaver_components</code></pre>
+<p>Check that the final command shows Aerial Views. Use <strong>Start screen saver now</strong> if your TV offers it, or let the TV sit idle to check playback. To restore the previous choice, run the second command with the saved value. If the first command returned <code>null</code>, use <code>adb -s TV_ADDRESS shell settings --user current delete secure screensaver_components</code> to restore the TV’s default. See the <a href="https://github.com/theothernt/AerialViews#how-to-set-aerial-views-as-the-default-screensaver">Aerial Views setup guide</a> for additional TV-specific steps.</p>
 
 </section>
 
@@ -229,7 +239,7 @@
 <dl class="setting-fields">
   <div><dt>Open a Home app</dt><dd>A row marked Open once previews the app. Choose Change Android default to open the system picker if your TV exposes it. Home button helper means the optional Accessibility helper routes Home.</dd></div>
   <div><dt>Return to original Home</dt><dd>Follow the links to Android’s Home app preference and turn off Sweep TV’s Home helper if you enabled it. Keeping the stock launcher installed preserves that fallback.</dd></div>
-  <div><dt>Finish setup</dt><dd>Shows the optional setup rows you still need. Home helper handles supported Home, power, and shortcut actions. Notification access can read available playback notifications. Read TV listings lets Sweep TV access supported Watch Next data on devices that expose it.</dd></div>
+  <div><dt>Finish setup</dt><dd>Tracks Home, playback access, Aerial Views and sports in a numbered checklist. Completed steps stay checked and crossed out. Home helper handles supported Home, power, and shortcut actions. Notification access can read available playback notifications. Read TV listings lets Sweep TV access supported Watch Next data on devices that expose it.</dd></div>
   <div><dt>Restricted settings</dt><dd>On supported Android versions, some sideloaded apps may need approval in Android App info before you can enable a requested service. The shortcut appears when relevant. Review only the permissions needed for the features you use.</dd></div>
 </dl>
 
